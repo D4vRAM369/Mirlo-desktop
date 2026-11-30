@@ -2,6 +2,10 @@
 
 Formato: [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) · Versiones: [SemVer](https://semver.org/lang/es/).
 
+## [0.5.1] — 2026-11-30
+
+- yt-dlp actualizado a 2026.11.23. · *yt-dlp updated to 2026.11.23.*
+
 ## [0.5.0] — 2026-11-28
 
 Traduce posts y citas sin salir de Mirlo. · *Translate posts and quotes without leaving Mirlo.*
