@@ -2,6 +2,18 @@
 
 Formato: [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) · Versiones: [SemVer](https://semver.org/lang/es/).
 
+## [0.5.2] — 2026-12-03
+
+Actualiza yt-dlp. · *Updates yt-dlp.*
+
+### Español
+
+- yt-dlp actualizado a 2026.11.23.
+
+### English
+
+- yt-dlp updated to 2026.11.23.
+
 ## [0.5.1] — 2026-12-03
 
 Los vídeos muy largos ya no dejan un post minutos en «Guardando…». · *Very long videos no longer leave a post stuck on "Saving…" for minutes.*
