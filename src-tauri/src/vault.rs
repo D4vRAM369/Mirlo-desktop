@@ -16,6 +16,8 @@ use std::time::Duration;
 
 /// Tamaño máximo de un documento enlazado. ponytail: constante; pasa a ajustes en la fase 3.
 pub const MAX_DOC_BYTES: u64 = 50 * 1024 * 1024;
+/// Tope por vídeo. Uno de horas en 1080p pasa de 2 GB: se baja otra calidad de las que da X.
+pub const MAX_VIDEO_BYTES: u64 = 800 * 1024 * 1024;
 const MEDIA_HOSTS: [&str; 2] = ["pbs.twimg.com", "video.twimg.com"];
 
 #[derive(Debug, Serialize, Deserialize)]
@@ -72,10 +74,14 @@ pub async fn save(root: &Path, ex: Extracted, max_doc: u64, lang: &str) -> Resul
         for (i, m) in p.media.iter().enumerate() {
             let rel = format!("media/{}", media_name(prefix, i + 1, m.kind, &m.url));
             let dest = dir.join(&rel);
-            let mut got = if is_media_url(&m.url) {
-                get_file(&client, &m.url, &dest).await
+            let (url, mut got) = if m.kind == MediaKind::Photo {
+                (m.url.as_str(), get_media(&client, &m.url, &dest, u64::MAX).await)
             } else {
-                Fetch::Failed(fail("media_host_not_allowed"))
+                let urls: Vec<&str> = std::iter::once(&m.url).chain(&m.smaller).map(String::as_str).filter(|u| is_media_url(u)).collect();
+                match get_video(&client, &urls, &dest, MAX_VIDEO_BYTES).await {
+                    ("", got) => (m.url.as_str(), got),
+                    found => found,
+                }
             };
             if m.kind != MediaKind::Photo {
                 video_n += 1;
@@ -83,7 +89,7 @@ pub async fn save(root: &Path, ex: Extracted, max_doc: u64, lang: &str) -> Resul
                     got = ytdlp_download(&p.url, video_n, &dest).await;
                 }
             }
-            files.extend(record(rel, &m.url, got).map(|f| SavedFile { alt: m.alt_text.clone(), ..f }));
+            files.extend(record(rel, url, got).map(|f| SavedFile { alt: m.alt_text.clone(), ..f }));
         }
     }
 
@@ -271,13 +277,35 @@ fn client() -> Result<reqwest::Client, String> {
         .map_err(|e| fail_with("internal", e))
 }
 
+async fn get_media(client: &reqwest::Client, url: &str, dest: &Path, max: u64) -> Fetch {
+    if is_media_url(url) {
+        get_file(client, url, dest, max).await
+    } else {
+        Fetch::Failed(fail("media_host_not_allowed"))
+    }
+}
+
+/// La mejor calidad que quepa en `max`. `urls` va de mejor a peor (X da cada vídeo en varios MP4)
+/// y el `Content-Length` llega antes que el cuerpo: descartar uno grande no cuesta bajarlo.
+/// Si ninguno cabe queda "Supera N MB". Devuelve también la URL que se usó.
+async fn get_video<'a>(client: &reqwest::Client, urls: &[&'a str], dest: &Path, max: u64) -> (&'a str, Fetch) {
+    let mut last = ("", Fetch::Failed(fail("media_host_not_allowed")));
+    for &url in urls {
+        last = (url, get_file(client, url, dest, max).await);
+        if !matches!(last.1, Fetch::Skipped(Some(_))) {
+            break;
+        }
+    }
+    last
+}
+
 /// Medio con nombre conocido. Si ya existe (reintento), no se vuelve a bajar.
-async fn get_file(client: &reqwest::Client, url: &str, dest: &Path) -> Fetch {
+async fn get_file(client: &reqwest::Client, url: &str, dest: &Path, max: u64) -> Fetch {
     if dest.is_file() {
         return hash_file(dest);
     }
     let part = part_path(dest);
-    match fetch_to(client, url, &part, u64::MAX, false).await {
+    match fetch_to(client, url, &part, max, false).await {
         Fetch::Done(f) => match std::fs::rename(&part, dest) {
             Ok(()) => Fetch::Done(f),
             Err(e) => Fetch::Failed(fail_with("disk_write", e)),
@@ -375,7 +403,14 @@ async fn ytdlp_download(post_url: &str, n: usize, dest: &Path) -> Fetch {
     let (url, out) = (post_url.to_string(), tmp.clone());
     let ran = tauri::async_runtime::spawn_blocking(move || {
         std::process::Command::new(sources::ytdlp_binary())
-            .args(["--no-warnings", "--no-part", "-f", "best[ext=mp4]/best", "--playlist-items", &n.to_string(), "-o"])
+            // mismo tope que la descarga directa: la mejor calidad que quepa (`<?` deja pasar
+            // formatos sin tamaño conocido; a esos los corta --max-filesize)
+            .args(["--no-warnings", "--no-part", "--max-filesize", &MAX_VIDEO_BYTES.to_string()])
+            .args(["-f", &{
+                let fits = format!("[filesize<?{MAX_VIDEO_BYTES}][filesize_approx<?{MAX_VIDEO_BYTES}]");
+                format!("best[ext=mp4]{fits}/best{fits}")
+            }])
+            .args(["--playlist-items", &n.to_string(), "-o"])
             .arg(out.to_string_lossy().replace('%', "%%")) // -o es una plantilla: % literal se escapa
             .arg(&url)
             .output()
@@ -561,14 +596,38 @@ mod tests {
         let dir = tmp("ok");
         let base = serve(vec![http("200 OK", "image/jpeg", "abc")]);
         let dest = dir.join("media/01.jpg");
-        let got = tauri::async_runtime::block_on(get_file(&reqwest::Client::new(), &format!("{base}/a.jpg"), &dest));
+        let got = tauri::async_runtime::block_on(get_file(&reqwest::Client::new(), &format!("{base}/a.jpg"), &dest, u64::MAX));
         let want = "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"; // sha256("abc")
         assert_eq!(got, Fetch::Done(Fetched { size: 3, sha256: want.into(), ext: None }));
         assert_eq!(std::fs::read(&dest).unwrap(), b"abc");
         assert!(!part_path(&dest).exists(), "no queda el .part");
         // reintento: el archivo ya está, no se pide otra vez (el servidor ya no responde)
-        let again = tauri::async_runtime::block_on(get_file(&reqwest::Client::new(), &format!("{base}/a.jpg"), &dest));
+        let again = tauri::async_runtime::block_on(get_file(&reqwest::Client::new(), &format!("{base}/a.jpg"), &dest, u64::MAX));
         assert!(matches!(again, Fetch::Done(f) if f.sha256 == want));
+    }
+
+    #[test]
+    fn video_too_big_falls_back_to_a_smaller_variant() {
+        let dir = tmp("video");
+        let dest = dir.join("media/01.mp4");
+        let c = reqwest::Client::new();
+        let base = serve(vec![
+            http("200 OK", "video/mp4", "1080p demasiado grande"),
+            http("200 OK", "video/mp4", "720p"),
+        ]);
+        let (big, small) = (format!("{base}/1080.mp4"), format!("{base}/720.mp4"));
+        let (url, got) = tauri::async_runtime::block_on(get_video(&c, &[&big, &small], &dest, 10));
+        assert_eq!(url, small, "se queda con la que cabe");
+        assert!(matches!(got, Fetch::Done(Fetched { size: 4, .. })));
+        assert_eq!(std::fs::read(&dest).unwrap(), b"720p");
+
+        // ninguna cabe: se omite con el tope en MB, sin dejar basura
+        let dest = dir.join("media/02.mp4");
+        let base = serve(vec![http("200 OK", "video/mp4", "grande"), http("200 OK", "video/mp4", "grande")]);
+        let (a, b) = (format!("{base}/a.mp4"), format!("{base}/b.mp4"));
+        let (_, got) = tauri::async_runtime::block_on(get_video(&c, &[&a, &b], &dest, 3));
+        assert_eq!(got, Fetch::Skipped(Some("too_big: 1".into())));
+        assert!(!dest.exists() && !part_path(&dest).exists());
     }
 
     #[test]

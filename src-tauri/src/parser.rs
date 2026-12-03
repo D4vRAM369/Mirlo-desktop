@@ -28,6 +28,9 @@ pub struct Media {
     pub width: Option<u32>,
     pub height: Option<u32>,
     pub duration_ms: Option<u64>,
+    /// Vídeo: los otros MP4, de mayor a menor bitrate. Si `url` supera el tope, se prueba con estos.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub smaller: Vec<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -104,6 +107,7 @@ pub fn parse_ytdlp(json: &str) -> Result<Post, ParseError> {
             width: best.width,
             height: best.height,
             duration_ms: raw.duration.map(|d| (d * 1000.0) as u64),
+            smaller: vec![], // yt-dlp elige calidad él mismo al descargar
         }],
         links: vec![],
         in_reply_to: None,
@@ -328,16 +332,14 @@ fn to_media(m: &RawMedia) -> Option<Media> {
         "animated_gif" => MediaKind::Gif,
         _ => return None,
     };
-    let (url, poster_url, duration_ms) = if kind == MediaKind::Photo {
-        (format!("{}?name=orig", m.media_url_https), None, None)
+    let (url, poster_url, duration_ms, smaller) = if kind == MediaKind::Photo {
+        (format!("{}?name=orig", m.media_url_https), None, None, vec![])
     } else {
         let info = m.video_info.as_ref()?;
-        let best = info
-            .variants
-            .iter()
-            .filter(|v| v.content_type == "video/mp4")
-            .max_by_key(|v| v.bitrate.unwrap_or(0))?;
-        (best.url.clone(), Some(m.media_url_https.clone()), info.duration_millis)
+        let mut mp4: Vec<_> = info.variants.iter().filter(|v| v.content_type == "video/mp4").collect();
+        mp4.sort_by_key(|v| std::cmp::Reverse(v.bitrate.unwrap_or(0)));
+        let mut urls = mp4.into_iter().map(|v| v.url.clone());
+        (urls.next()?, Some(m.media_url_https.clone()), info.duration_millis, urls.collect())
     };
     Some(Media {
         kind,
@@ -347,6 +349,7 @@ fn to_media(m: &RawMedia) -> Option<Media> {
         width: m.original_info.as_ref().map(|s| s.width),
         height: m.original_info.as_ref().map(|s| s.height),
         duration_ms,
+        smaller,
     })
 }
 
@@ -439,6 +442,9 @@ mod tests {
         assert_eq!(p.media[0].kind, MediaKind::Video);
         assert!(p.media[0].url.ends_with("/vid/avc1/1828x1210/0B4vTK2y6e2J12C2.mp4"));
         assert_eq!(p.media[0].duration_ms, Some(19381));
+        // las de reserva, de mejor a peor y sin el m3u8
+        let ends: Vec<_> = p.media[0].smaller.iter().map(|u| u.rsplit('/').next().unwrap()).collect();
+        assert_eq!(ends, ["FJi7yMaOdR9y9xvd.mp4", "vBKav2EGGII5Jcof.mp4", "AysIGpBuzKlFWSjn.mp4"]);
         assert!(p.text_truncated, "post largo: syndication solo da los primeros 280");
     }
 
