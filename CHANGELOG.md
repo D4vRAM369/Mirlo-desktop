@@ -2,6 +2,20 @@
 
 Formato: [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) · Versiones: [SemVer](https://semver.org/lang/es/).
 
+## [0.5.1] — 2026-12-03
+
+Los vídeos muy largos ya no dejan un post minutos en «Guardando…». · *Very long videos no longer leave a post stuck on "Saving…" for minutes.*
+
+### Español
+
+- **Tope de 800 MB por vídeo:** X ofrece cada vídeo en varias calidades y Mirlo guarda la mejor que quepa. Un vídeo de casi 3 horas en 1080p (2,7 GB) se guarda en 720p (777 MB) en vez de tardar minutos y ocupar el triple. Si ni la calidad más baja cabe, el vídeo queda omitido con «Supera 800 MB» y el resto del post se guarda igual.
+- Vale también para los vídeos de los posts citados y para el respaldo con yt-dlp.
+
+### English
+
+- **800 MB cap per video:** X serves each video in several qualities and Mirlo saves the best one that fits. A nearly 3-hour 1080p video (2.7 GB) is saved in 720p (777 MB) instead of taking minutes and three times the space. If even the lowest quality doesn't fit, the video is skipped with "Larger than 800 MB" and the rest of the post is saved as usual.
+- It also applies to videos in quoted posts and to the yt-dlp fallback.
+
 ## [0.5.0] — 2026-11-28
 
 Traduce posts y citas sin salir de Mirlo. · *Translate posts and quotes without leaving Mirlo.*
