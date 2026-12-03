@@ -15,7 +15,8 @@ sed -i "/^name = \"mirlo\"$/{n;s/\"$old\"/\"$new\"/}" src-tauri/Cargo.lock
 sed -i "0,/\"version\": \"$old\"/s//\"version\": \"$new\"/; 0,/\"version\": \"$old\"/s//\"version\": \"$new\"/" package-lock.json
 
 # entrada nueva justo encima de la primera "## [" del CHANGELOG
-entry="## [$new] — $today\n\n- yt-dlp actualizado a $ytdlp. · *yt-dlp updated to $ytdlp.*\n"
+# con el formato que pide scripts/release-notes.mjs: resumen «español · *English*» y un apartado por idioma
+entry="## [$new] — $today\n\nActualiza yt-dlp. · *Updates yt-dlp.*\n\n### Español\n\n- yt-dlp actualizado a $ytdlp.\n\n### English\n\n- yt-dlp updated to $ytdlp.\n"
 sed -i "0,/^## \[/s//$entry\n## [/" CHANGELOG.md
 
 echo "$old → $new · yt-dlp $ytdlp"
