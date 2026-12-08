@@ -2,6 +2,34 @@
 
 Formato: [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) · Versiones: [SemVer](https://semver.org/lang/es/).
 
+## [0.6.0] — En pruebas locales
+
+Guarda y lee Artículos de X con formato. · *Save and read formatted X Articles.*
+
+### Español
+
+- Guarda Artículos públicos desde el enlace del Artículo con autor o el post que lo publicó. El texto se puede buscar y leer sin conexión.
+- El lector muestra títulos, imágenes en su posición original y bloques Markdown y de código. Puedes copiar un bloque completo con su sangría.
+- Las copias anteriores recuperan el formato desde sus datos guardados. Reintenta una copia parcial para descargar las imágenes interiores que faltan.
+- El Markdown de los posts conserva el tipo y el texto alternativo de cada archivo aunque falle una descarga anterior.
+- El userscript 0.3.0 reconoce los enlaces de Artículos con autor.
+- Un reintento que solo recupera la vista previa ya no sustituye un Artículo guardado completo.
+- Si cambia la URL de una imagen, se descarga de nuevo en lugar de reutilizar el archivo anterior.
+- `F`, `R` y el resto de atajos de la ficha actúan solo sobre el post que tienes abierto, aunque cambies de post rápido.
+- El texto de posts y Artículos se ve con peso normal, sin parecer negrita.
+
+### English
+
+- Save public X Articles from an author’s Article URL or from the post that published them. Their text is searchable and available offline.
+- The reader shows headings, images in their original positions, Markdown, and code blocks. Copy whole blocks with their indentation intact.
+- Existing Article copies recover their formatting from saved data. Retry a partial copy to download missing inline images.
+- Markdown exports retain the right media type and alt text when an earlier download fails.
+- Userscript 0.3.0 recognizes Article links containing an author handle.
+- A retry that only gets the preview no longer replaces a complete saved Article.
+- When an image URL changes, Mirlo downloads it again instead of reusing the old file.
+- `F`, `R` and the other post shortcuts only act on the open post, even when you switch posts quickly.
+- Post and Article text renders at regular weight instead of looking bold.
+
 ## [0.5.2] — 2026-12-03
 
 Actualiza yt-dlp. · *Updates yt-dlp.*
