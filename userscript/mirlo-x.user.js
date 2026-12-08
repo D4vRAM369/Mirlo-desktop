@@ -2,7 +2,7 @@
 // @name         Enviar a Mirlo
 // @name:en      Send to Mirlo
 // @namespace    https://github.com/D4vRAM369/Mirlo-desktop
-// @version      0.2.0
+// @version      0.3.0
 // @description  Añade «Enviar a Mirlo» al menú Compartir de X.
 // @description:en Adds "Send to Mirlo" to the Share menu on X.
 // @author       D4vRAM369
@@ -28,6 +28,7 @@
     'article[data-testid="tweet"] [role="group"] button[aria-haspopup="menu"][aria-expanded="true"]:not([data-testid])',
   ].join(',')
   const QUOTE = '[data-slot="embedded-tweet-frame"],[role="link"]'
+  const POST_PATH = /^\/(?:[^/]+\/status|(?!i\/)\w+\/article)\/(\d{1,20})(?=\/|$)/
 
   /**
    * El ID del post de ese botón. No vale "el primer enlace": en un post con cita, el primero es
@@ -36,13 +37,14 @@
    */
   function postId(trigger, path) {
     const article = trigger.closest('article')
-    if (!article) return path.match(/^\/[^/]+\/status\/(\d{1,20})(?:\/|$)/)?.[1] ?? null
-    for (const a of article.querySelectorAll('a[href*="/status/"]')) {
-      const id = a.getAttribute('href').match(/^\/[^/]+\/status\/(\d{1,20})$/)?.[1]
-      if (!id || a.closest('article') !== article) continue
+    if (!article) return path.match(POST_PATH)?.[1] ?? null
+    for (const a of article.querySelectorAll('a[href*="/status/"], a[href*="/article/"]')) {
+      const href = a.getAttribute('href')
+      const match = href.match(POST_PATH)
+      if (!match || match[0] !== href || a.closest('article') !== article) continue
       const quote = a.parentElement.closest(QUOTE)
       if (quote && article.contains(quote)) continue
-      if (a.querySelector('time') || a.hasAttribute('data-base-ui-tooltip-trigger')) return id
+      if (a.querySelector('time') || a.hasAttribute('data-base-ui-tooltip-trigger')) return match[1]
     }
     return null
   }

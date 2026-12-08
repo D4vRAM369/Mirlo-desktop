@@ -4,6 +4,7 @@
   import { onMount } from 'svelte'
   import * as api from './lib/api'
   import type { Detail, Facets, Filter, Kind, PostRow, Status, Translation } from './lib/api'
+  import ArticleReader from './lib/ArticleReader.svelte'
   import Backup from './lib/Backup.svelte'
   import TranslateAll from './lib/TranslateAll.svelte'
   import Gallery from './lib/Gallery.svelte'
@@ -24,7 +25,7 @@
   let theme = $state(readTheme())
 
   let field: HTMLInputElement
-  let organizer = $state<ReturnType<typeof Organizer>>()
+  const organizers: Record<string, ReturnType<typeof Organizer> | undefined> = {}
   let integration = $state<ReturnType<typeof Integration>>()
   let xConnected = $state(false)
   let phone = $state<ReturnType<typeof Phone>>()
@@ -84,13 +85,32 @@
     return () => clearTimeout(t)
   })
 
-  $effect(() => {
-    const id = selectedId
-    if (!id) return void (detail = null)
-    api.getPost(id).then((d) => {
-      if (selectedId === id) detail = d
-    })
-  })
+  let detailRequest = 0
+  async function loadDetail(id: string) {
+    const request = ++detailRequest
+    try {
+      const next = await api.getPost(id)
+      // Si vuelves al mismo post, una lectura anterior puede llegar después de la nueva.
+      if (request === detailRequest && selectedId === id) detail = next
+    } catch (e) {
+      if (request === detailRequest && selectedId === id) message = errorText(e)
+    }
+  }
+
+  function selectPost(id: string) {
+    if (selectedId === id) return
+    selectedId = id
+    detail = null
+    void loadDetail(id)
+  }
+
+  function isCurrentPost(id: string) {
+    return selectedId === id && detail?.post.id === id
+  }
+
+  function currentOrganizer() {
+    if (selectedId && isCurrentPost(selectedId)) return organizers[selectedId]
+  }
 
   // ---- traducir: la guardada se enseña sin red; «Traducir» es lo único que llama a Google ----
   let translation = $state<Translation | null>(null)
@@ -114,6 +134,7 @@
     }
   }
   async function toggleTranslation(id: string) {
+    if (!isCurrentPost(id)) return
     if (translation) return void (hideTranslation = !hideTranslation)
     translating = true
     try {
@@ -132,7 +153,7 @@
   // ---- organizar ----
   async function reload() {
     await refresh()
-    if (selectedId) detail = await api.getPost(selectedId)
+    if (selectedId) await loadDetail(selectedId)
   }
 
   /** Cambio de organización desde el sidebar: si va bien, cierra el editor y recarga. */
@@ -196,7 +217,7 @@
     message = ''
     try {
       const row = await api.savePost(url, i18n.lang)
-      if (!external || !selectedId) selectedId = row.id
+      if (!external || !selectedId) selectPost(row.id)
       message = t(row.status === 'ok' ? 'msg.saved' : 'msg.saved_partial', { user: row.handle })
     } catch (e) {
       message = t('msg.save_failed', { error: errorParts(e).text })
@@ -224,6 +245,7 @@
   })
 
   async function retry(id: string) {
+    if (!isCurrentPost(id) || detail?.post.status === 'ok') return
     message = t('msg.retrying')
     try {
       const row = await api.retryPost(id, i18n.lang)
@@ -232,7 +254,15 @@
       message = t('msg.retry_failed', { error: errorParts(e).text })
     }
     await refresh()
-    if (selectedId === id) detail = await api.getPost(id)
+    if (selectedId === id) await loadDetail(id)
+  }
+
+  function openFolder(id: string) {
+    if (selectedId === id) api.openFolder(id).catch((e) => (message = errorText(e)))
+  }
+
+  function openOnX(id: string) {
+    if (isCurrentPost(id)) api.openOnX(id).catch((e) => (message = errorText(e)))
   }
 
   // ---- entrada: un enlace pegado se guarda al momento; uno tecleado espera a Enter; lo demás busca ----
@@ -266,7 +296,7 @@
     if (!posts.length) return
     const i = posts.findIndex((p) => p.id === selectedId)
     const next = posts[Math.max(0, Math.min(posts.length - 1, i + step))]
-    selectedId = next.id
+    selectPost(next.id)
     rows[next.id]?.focus()
     rows[next.id]?.scrollIntoView({ block: 'nearest' })
   }
@@ -301,12 +331,12 @@
         field.focus()
         field.select()
       },
-      o: () => selectedId && api.openFolder(selectedId).catch((err) => (message = errorText(err))),
-      r: () => selectedId && detail?.post.status !== 'ok' && retry(selectedId),
-      f: () => organizer?.toggleFavorite(),
-      t: () => organizer?.focusTags(),
-      m: () => organizer?.focusCollection(),
-      n: () => organizer?.focusNote(),
+      o: () => selectedId && openFolder(selectedId),
+      r: () => selectedId && retry(selectedId),
+      f: () => currentOrganizer()?.toggleFavorite(),
+      t: () => currentOrganizer()?.focusTags(),
+      m: () => currentOrganizer()?.focusCollection(),
+      n: () => currentOrganizer()?.focusNote(),
     }
     // Bloq Mayús o Shift mandan la letra en mayúscula (como se pinta en el pie); normalizamos a minúscula.
     const key = e.key.length === 1 ? e.key.toLowerCase() : e.key
@@ -324,7 +354,7 @@
   // color estable por autor: el mismo @usuario siempre tiene el mismo círculo
   const hue = (handle: string) => [...handle].reduce((a, c) => (a * 31 + c.charCodeAt(0)) % 360, 7)
   const queueLabel = (url: string) => {
-    const user = url.match(/\.com\/([^/]+)\/status/i)?.[1]
+    const user = url.match(/\.com\/([^/]+)\/(?:status|article)/i)?.[1]
     return user && user !== 'i' ? t('list.saving_user', { user }) : t('list.saving')
   }
   const fileState = (f: Detail['files'][number]) =>
@@ -482,8 +512,8 @@
             role="option"
             tabindex={p.id === selectedId || (!selectedId && p === posts[0]) ? 0 : -1}
             aria-selected={p.id === selectedId}
-            onclick={() => (selectedId = p.id)}
-            onkeydown={(e) => e.key === 'Enter' && (selectedId = p.id)}
+            onclick={() => selectPost(p.id)}
+            onkeydown={(e) => e.key === 'Enter' && selectPost(p.id)}
           >
             <span class="who">{p.handle ? `@${p.handle}` : t('list.post_id', { id: p.id })}</span><time>{formatDate(p.created_at)}</time>
             <p>{p.text || errorParts(p.error).text}</p>
@@ -514,17 +544,19 @@
           </div>
           <div class="btns">
             {#if p.status !== 'ok'}<button class="btn primary" onclick={() => retry(p.id)}>{t('read.retry')}</button>{/if}
-            {#if p.dir}<button class="btn" onclick={() => api.openFolder(p.id).catch((e) => (message = errorText(e)))}>{t('read.open_folder')}</button>{/if}
+            {#if p.dir}<button class="btn" onclick={() => openFolder(p.id)}>{t('read.open_folder')}</button>{/if}
             {#if p.text || p.quoted_text}
               <button class="btn" disabled={translating} onclick={() => toggleTranslation(p.id)}>
                 {translating ? t('read.translating') : showTr ? t('read.hide_translation') : t('read.translate')}
               </button>
             {/if}
-            <button class="btn" onclick={() => api.openOnX(p.id).catch((e) => (message = errorText(e)))}>{t('read.view_on_x')}</button>
+            <button class="btn" onclick={() => openOnX(p.id)}>{t('read.view_on_x')}</button>
           </div>
         </header>
         {#if p.status !== 'error' || p.dir}
-          <Organizer bind:this={organizer} {detail} collections={counts.collections} allTags={counts.tags} onchange={reload} onerror={(m) => (message = m)} />
+          {#key p.id}
+            <Organizer bind:this={organizers[p.id]} {detail} collections={counts.collections} allTags={counts.tags} onchange={reload} onerror={(m) => (message = m)} />
+          {/key}
         {/if}
         {#if p.error}
           {@const err = errorParts(p.error)}
@@ -533,9 +565,13 @@
             {#if err.detail}<p class="detail">{t('read.details', { detail: err.detail })}</p>{/if}
           </div>
         {/if}
-        {#if p.text}<p class="body">{p.text}</p>{/if}
+        {#if detail.article}
+          <ArticleReader article={detail.article} files={detail.files} dir={p.dir} onerror={(error) => (message = errorText(error))} />
+        {:else if p.text}
+          <p class="body">{p.text}</p>
+        {/if}
         {#if showTr?.text}{@render translated(showTr.text, showTr)}{/if}
-        {#if media.length && p.dir}
+        {#if !detail.article && media.length && p.dir}
           <Gallery id={p.id} dir={p.dir} files={media} />
         {/if}
         {#if p.quoted_handle}
@@ -649,6 +685,8 @@
   .alert { max-width: 62ch; background: var(--err-soft); border-radius: 6px; padding: 10px 12px; margin-bottom: 16px; }
   .alert p { margin: 0; }
   .alert .detail { margin-top: 6px; font-size: 13px; color: var(--muted); overflow-wrap: anywhere; }
+  /* ponytail: Atkinson y Noto a 400 se ven seminegrita en WebKitGTK; el texto largo va más fino. Ajuste de Apariencia cuando haga falta. */
+  .body, .quoted p, .translation p { font-weight: var(--read-weight); }
   .body { font-size: 18px; line-height: 1.6; max-width: 62ch; margin: 0 0 18px; white-space: pre-wrap; overflow-wrap: anywhere; }
   .quoted { border: 1px solid var(--line); border-radius: 8px; padding: 12px 14px; max-width: 620px; background: var(--paper); margin-bottom: 22px; }
   .translation { border-left: 3px solid var(--accent); padding: 2px 0 2px 12px; margin: 0 0 18px; max-width: 62ch; }

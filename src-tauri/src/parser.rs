@@ -64,7 +64,12 @@ pub enum ParseError {
     Malformed(String),
 }
 
+#[cfg(test)]
 pub fn parse_tweet(json: &str) -> Result<Post, ParseError> {
+    parse_syndication(json).map(|(post, _)| post)
+}
+
+pub fn parse_syndication(json: &str) -> Result<(Post, bool), ParseError> {
     let value: serde_json::Value = serde_json::from_str(json).map_err(|e| ParseError::Malformed(e.to_string()))?;
     if value.get("__typename").and_then(|t| t.as_str()) == Some("TweetTombstone") {
         return Err(ParseError::Tombstone);
@@ -72,8 +77,9 @@ pub fn parse_tweet(json: &str) -> Result<Post, ParseError> {
     if value.get("id_str").is_none() {
         return Err(ParseError::Empty);
     }
+    let has_article = value.get("article").is_some_and(|article| article.is_object());
     let raw: RawTweet = serde_json::from_value(value).map_err(|e| ParseError::Malformed(e.to_string()))?;
-    Ok(raw.into_post())
+    Ok((raw.into_post(), has_article))
 }
 
 /// Respaldo 1: salida de `yt-dlp --dump-json` (solo existe si el post tiene vídeo).
@@ -313,7 +319,8 @@ fn clean_text(text: &str, range: Option<[usize; 2]>, entities: &RawEntities) -> 
     // display_text_range cuenta code points (un emoji = 1), no bytes: por eso chars()
     let chars: Vec<char> = text.chars().collect();
     let [from, to] = range.unwrap_or([0, chars.len()]);
-    let mut out: String = chars[from.min(chars.len())..to.min(chars.len())].iter().collect();
+    let visible = chars.get(from.min(chars.len())..to.min(chars.len())).unwrap_or(&chars);
+    let mut out: String = visible.iter().collect();
     for m in &entities.media {
         out = out.replace(&m.url, "");
     }
@@ -544,5 +551,16 @@ mod tests {
         // otro post o respuesta HTML (post inexistente): no se acepta
         assert!(parse_fxtwitter_text(&raw("fxtwitter_long"), "20").is_err());
         assert!(parse_fxtwitter_text("<!DOCTYPE html>", "20").is_err());
+    }
+
+    #[test]
+    fn syndication_article_marker_and_reversed_range_are_handled() {
+        let mut data: serde_json::Value = serde_json::from_str(&raw("text_only")).unwrap();
+        data["display_text_range"] = serde_json::json!([18, 2]);
+        let (post, has_article) = parse_syndication(&data.to_string()).unwrap();
+        assert_eq!(post.text, "just setting up my twttr");
+        assert!(!has_article);
+        data["article"] = serde_json::json!({"preview_text": "solo vista previa"});
+        assert!(parse_syndication(&data.to_string()).unwrap().1);
     }
 }

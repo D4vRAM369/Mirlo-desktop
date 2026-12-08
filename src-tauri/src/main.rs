@@ -1,5 +1,6 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod article;
 mod backup;
 mod db;
 mod error;
@@ -14,9 +15,11 @@ mod vault;
 mod x_url;
 
 use error::{fail, fail_with};
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex, Weak};
 use std::time::Duration;
+use tauri::async_runtime::Mutex as AsyncMutex;
 use tauri::{Emitter, Manager, State};
 use tauri_plugin_deep_link::DeepLinkExt;
 
@@ -39,11 +42,23 @@ struct Incoming(Mutex<Vec<String>>);
 struct App {
     root: PathBuf,
     db: Mutex<rusqlite::Connection>,
+    saves: Mutex<HashMap<String, Weak<AsyncMutex<()>>>>,
 }
 
 impl App {
     fn db(&self) -> Result<std::sync::MutexGuard<'_, rusqlite::Connection>, String> {
         self.db.lock().map_err(|_| fail("db_locked"))
+    }
+
+    fn save_lock(&self, id: &str) -> Result<Arc<AsyncMutex<()>>, String> {
+        let mut locks = self.saves.lock().map_err(|_| fail("internal"))?;
+        locks.retain(|_, lock| lock.strong_count() > 0);
+        if let Some(lock) = locks.get(id).and_then(Weak::upgrade) {
+            return Ok(lock);
+        }
+        let lock = Arc::new(AsyncMutex::new(()));
+        locks.insert(id.to_owned(), Arc::downgrade(&lock));
+        Ok(lock)
     }
 }
 
@@ -123,8 +138,24 @@ async fn retry_post(app: State<'_, App>, id: String, lang: String) -> Result<db:
 
 async fn save_by_id(app: &App, id: &str, lang: &str) -> Result<db::PostRow, String> {
     let lang = if lang == "en" { "en" } else { "es" };
-    let result = match sources::extract(id).await {
-        Ok(extracted) => vault::save(&app.root, extracted, vault::MAX_DOC_BYTES, lang).await,
+    let extracted = sources::extract(id).await;
+    store_extraction(app, id, extracted, lang).await
+}
+
+async fn store_extraction(app: &App, id: &str, extracted: Result<sources::Extracted, String>, lang: &str) -> Result<db::PostRow, String> {
+    // Dos guardados del mismo ID comparten los destinos y deben comprobar la copia anterior por turno.
+    let lock = app.save_lock(id)?;
+    let _saving = lock.lock().await;
+    let result = match extracted {
+        Ok(extracted) => {
+            let keep_article = extracted.source != sources::ARTICLE_SOURCE
+                && db::has_saved_article(&*app.db()?, id).map_err(db_err)?;
+            if keep_article {
+                Err(fail("article_copy_preserved"))
+            } else {
+                vault::save(&app.root, extracted, vault::MAX_DOC_BYTES, lang).await
+            }
+        }
         Err(e) => Err(e),
     };
     // el candado se toma después de las esperas de red: nunca se bloquea la BD mientras se descarga
@@ -144,9 +175,73 @@ fn list_posts(app: State<'_, App>, filter: db::Filter) -> Result<Vec<db::PostRow
     db::list(&*app.db()?, &filter).map_err(db_err)
 }
 
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_partial_fallback_keeps_the_saved_article_on_disk_and_in_the_index() {
+        let root = std::env::temp_dir().join(format!("mirlo-keep-article-{}", std::process::id()));
+        let app = App { root, db: Mutex::new(db::tests::db()), saves: Mutex::default() };
+        let raw = include_str!("../../tests/fixtures/fxtwitter_article.json");
+        let (mut post, _, _) = article::parse_fxtwitter_article(raw, "123").unwrap().unwrap();
+        post.media.clear();
+
+        tauri::async_runtime::block_on(async {
+            let original = store_extraction(&app, "123", Ok(sources::Extracted {
+                post: post.clone(),
+                source: sources::ARTICLE_SOURCE,
+                partial: false,
+                raw_json: raw.into(),
+            }), "es").await.unwrap();
+            let dir = PathBuf::from(original.dir.as_deref().unwrap());
+            let json = std::fs::read(dir.join("post.json")).unwrap();
+            let markdown = std::fs::read(dir.join("post.md")).unwrap();
+            post.text = "Solo la vista previa".into();
+
+            let retry = store_extraction(&app, "123", Ok(sources::Extracted {
+                post,
+                source: "oembed",
+                partial: true,
+                raw_json: "{}".into(),
+            }), "es").await;
+            assert!(matches!(retry, Err(e) if e == "article_copy_preserved"));
+
+            let detail = db::get(&app.db().unwrap(), "123").unwrap().unwrap();
+            assert_eq!(detail.post.text, original.text);
+            assert_eq!(detail.post.source, sources::ARTICLE_SOURCE);
+            assert_eq!(detail.post.status, "ok");
+            assert_eq!(detail.post.error.as_deref(), Some("article_copy_preserved"));
+            assert_eq!(std::fs::read(dir.join("post.json")).unwrap(), json);
+            assert_eq!(std::fs::read(dir.join("post.md")).unwrap(), markdown);
+        });
+        std::fs::remove_dir_all(&app.root).unwrap();
+    }
+
+    #[test]
+    fn only_saves_for_the_same_post_share_a_lock() {
+        let app = App { root: PathBuf::new(), db: Mutex::new(db::tests::db()), saves: Mutex::default() };
+        let first = app.save_lock("123").unwrap();
+        let same_post = app.save_lock("123").unwrap();
+        let different_post = app.save_lock("456").unwrap();
+        assert!(Arc::ptr_eq(&first, &same_post));
+        assert!(!Arc::ptr_eq(&first, &different_post));
+        drop(first);
+        drop(same_post);
+        let _ = app.save_lock("789").unwrap();
+        assert!(!app.saves.lock().unwrap().contains_key("123"));
+    }
+}
+
 #[tauri::command]
 fn get_post(app: State<'_, App>, id: String) -> Result<Option<db::Detail>, String> {
-    db::get(&*app.db()?, &id).map_err(db_err)
+    let mut detail = db::get(&*app.db()?, &id).map_err(db_err)?;
+    if let Some(detail) = detail.as_mut().filter(|d| d.post.source == sources::ARTICLE_SOURCE) {
+        if let Some(dir) = detail.post.dir.as_deref().map(Path::new).filter(|dir| dir.starts_with(&app.root)) {
+            detail.article = vault::saved_article(dir, &id);
+        }
+    }
+    Ok(detail)
 }
 
 /// Traducción ya guardada (sin red): se pide al abrir un post.
@@ -347,6 +442,12 @@ fn open_on_x(app: State<'_, App>, id: String) -> Result<(), String> {
     open_with_system(post.url.as_ref())
 }
 
+#[tauri::command]
+fn open_article_link(url: String) -> Result<(), String> {
+    let url = article::web_url(&url).ok_or_else(|| fail("invalid_link"))?;
+    open_with_system(url.as_str().as_ref())
+}
+
 // ---- integrar con X (src/integration.rs) ----
 
 #[derive(serde::Serialize)]
@@ -531,7 +632,7 @@ fn main() {
             let conn = db::open(&root.join("mirlo.db"))?;
             let inbox_dir = root.join(inbox::DIR);
             std::fs::create_dir_all(&inbox_dir)?;
-            app.manage(App { root, db: Mutex::new(conn) });
+            app.manage(App { root, db: Mutex::new(conn), saves: Mutex::default() });
             app.manage(Incoming::default());
             app.manage(integration::Hello::default());
             app.manage(integration::Delivery::default());
@@ -553,7 +654,7 @@ fn main() {
             }
         })
         .invoke_handler(tauri::generate_handler![
-            save_post, retry_post, take_incoming, show_window, list_posts, get_post, facets, open_folder, open_on_x, read_media,
+            save_post, retry_post, take_incoming, show_window, list_posts, get_post, facets, open_folder, open_on_x, open_article_link, read_media,
             set_favorite, set_note, set_collection, add_tag, remove_tag, create_collection, rename_collection,
             delete_collection, move_collection, rename_tag, set_tag_color, delete_tag, export_vault, import_vault,
             x_status, x_register, x_install, x_script, x_open_manager, x_check, x_take_connected,

@@ -3,6 +3,7 @@
 //! Todo archivo se escribe como `.part` y se renombra al terminar: un archivo con su nombre final
 //! siempre está completo, aunque se corte la luz a mitad de descarga.
 
+use crate::article::{self, ArticleBlock, ArticleSpan, ArticleView};
 use crate::error::{fail, fail_with};
 use crate::organize::UserData;
 use crate::parser::{self, MediaKind, Post};
@@ -66,19 +67,23 @@ pub async fn save(root: &Path, ex: Extracted, max_doc: u64, lang: &str) -> Resul
     std::fs::create_dir_all(dir.join("media")).map_err(|e| fail_with("disk_write", format!("{}: {e}", dir.display())))?;
     let client = client()?;
     let mut files = Vec::new();
+    let previous: Vec<SavedFile> = read_json(&dir).ok()
+        .and_then(|mut json| serde_json::from_value(json["files"].take()).ok())
+        .unwrap_or_default();
 
     // Medios del post y del citado (q01.jpg…). Vídeo que falla por HTTP → yt-dlp.
     let posts = std::iter::once(("", &ex.post)).chain(ex.post.quoted.as_deref().map(|q| ("q", q)));
     for (prefix, p) in posts {
         let mut video_n = 0;
         for (i, m) in p.media.iter().enumerate() {
-            let rel = format!("media/{}", media_name(prefix, i + 1, m.kind, &m.url));
+            let rel = media_path(prefix, i + 1, m.kind, &m.url);
             let dest = dir.join(&rel);
+            let cached = previous.iter().find(|file| file.path == rel);
             let (url, mut got) = if m.kind == MediaKind::Photo {
-                (m.url.as_str(), get_media(&client, &m.url, &dest, u64::MAX).await)
+                (m.url.as_str(), get_media(&client, &m.url, &dest, u64::MAX, cached).await)
             } else {
                 let urls: Vec<&str> = std::iter::once(&m.url).chain(&m.smaller).map(String::as_str).filter(|u| is_media_url(u)).collect();
-                match get_video(&client, &urls, &dest, MAX_VIDEO_BYTES).await {
+                match get_video(&client, &urls, &dest, MAX_VIDEO_BYTES, cached).await {
                     ("", got) => (m.url.as_str(), got),
                     found => found,
                 }
@@ -120,7 +125,7 @@ pub async fn save(root: &Path, ex: Extracted, max_doc: u64, lang: &str) -> Resul
     // lo que añadió la persona (colección, etiquetas…) es suyo, no de X: un re-guardado lo conserva
     let user = read_json(&dir).ok().and_then(|mut j| j.get_mut("user").map(serde_json::Value::take));
     let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0);
-    let json = serde_json::json!({
+    let mut json = serde_json::json!({
         "mirlo": 1,
         "saved_at": parser::iso_from_unix(now as i64),
         "source": ex.source,
@@ -132,7 +137,16 @@ pub async fn save(root: &Path, ex: Extracted, max_doc: u64, lang: &str) -> Resul
     });
     let pretty = serde_json::to_string_pretty(&json).map_err(|e| fail_with("internal", e))?;
     write_atomic(&dir.join("post.json"), pretty.as_bytes())?;
-    write_atomic(&dir.join("post.md"), render_markdown(&ex.post, &files, lang).as_bytes())?;
+    let article = if ex.source == "fxtwitter-article" {
+        article::parse(json["raw"].take(), &ex.post.id).ok().flatten().map(|(_, _, view)| view)
+    } else {
+        None
+    };
+    let markdown = match article {
+        Some(article) => render_article_markdown(&ex.post, &article, &files, lang),
+        None => render_markdown(&ex.post, &files, lang),
+    };
+    write_atomic(&dir.join("post.md"), markdown.as_bytes())?;
 
     Ok(Saved { dir, status: status.into(), source: ex.source.into(), post: ex.post, files })
 }
@@ -165,6 +179,13 @@ fn read_json(dir: &Path) -> Result<serde_json::Value, String> {
     serde_json::from_slice(&bytes).map_err(|e| fail_with("read_file", format!("{}: {e}", path.display())))
 }
 
+/// Las primeras copias del artículo ya guardaban la respuesta completa de la fuente.
+pub fn saved_article(dir: &Path, id: &str) -> Option<ArticleView> {
+    let mut json = read_json(dir).ok()?;
+    let raw = json.get_mut("raw")?.take();
+    article::parse(raw, id).ok().flatten().map(|(_, _, view)| view)
+}
+
 /// `<raíz>/<usuario>/<YYYY-MM-DD>_<id>`. El usuario se limpia: nunca puede salir de la raíz.
 fn post_dir(root: &Path, post: &Post) -> PathBuf {
     let handle = safe_name(&post.author.handle);
@@ -183,7 +204,7 @@ fn safe_name(s: &str) -> String {
     s.chars().filter(|c| c.is_ascii_alphanumeric() || *c == '_' || *c == '-').take(60).collect()
 }
 
-fn media_name(prefix: &str, n: usize, kind: MediaKind, url: &str) -> String {
+fn media_path(prefix: &str, n: usize, kind: MediaKind, url: &str) -> String {
     let ext = match kind {
         MediaKind::Video | MediaKind::Gif => "mp4".to_string(),
         MediaKind::Photo => {
@@ -192,7 +213,7 @@ fn media_name(prefix: &str, n: usize, kind: MediaKind, url: &str) -> String {
             if matches!(ext.as_str(), "jpg" | "jpeg" | "png" | "webp" | "gif") { ext } else { "jpg".into() }
         }
     };
-    format!("{prefix}{n:02}.{ext}")
+    format!("media/{prefix}{n:02}.{ext}")
 }
 
 fn attachment_name(n: usize, url: &str, ext: &str) -> String {
@@ -277,9 +298,9 @@ fn client() -> Result<reqwest::Client, String> {
         .map_err(|e| fail_with("internal", e))
 }
 
-async fn get_media(client: &reqwest::Client, url: &str, dest: &Path, max: u64) -> Fetch {
+async fn get_media(client: &reqwest::Client, url: &str, dest: &Path, max: u64, previous: Option<&SavedFile>) -> Fetch {
     if is_media_url(url) {
-        get_file(client, url, dest, max).await
+        get_file(client, url, dest, max, previous).await
     } else {
         Fetch::Failed(fail("media_host_not_allowed"))
     }
@@ -288,10 +309,17 @@ async fn get_media(client: &reqwest::Client, url: &str, dest: &Path, max: u64) -
 /// La mejor calidad que quepa en `max`. `urls` va de mejor a peor (X da cada vídeo en varios MP4)
 /// y el `Content-Length` llega antes que el cuerpo: descartar uno grande no cuesta bajarlo.
 /// Si ninguno cabe queda "Supera N MB". Devuelve también la URL que se usó.
-async fn get_video<'a>(client: &reqwest::Client, urls: &[&'a str], dest: &Path, max: u64) -> (&'a str, Fetch) {
+async fn get_video<'a>(client: &reqwest::Client, urls: &[&'a str], dest: &Path, max: u64, previous: Option<&SavedFile>) -> (&'a str, Fetch) {
+    if let Some(previous) = previous {
+        if let Some(&url) = urls.iter().find(|&&url| url == previous.url) {
+            if let Some(file) = cached_media(url, dest, max, Some(previous)) {
+                return (url, Fetch::Done(file));
+            }
+        }
+    }
     let mut last = ("", Fetch::Failed(fail("media_host_not_allowed")));
     for &url in urls {
-        last = (url, get_file(client, url, dest, max).await);
+        last = (url, get_file(client, url, dest, max, None).await);
         if !matches!(last.1, Fetch::Skipped(Some(_))) {
             break;
         }
@@ -299,10 +327,18 @@ async fn get_video<'a>(client: &reqwest::Client, urls: &[&'a str], dest: &Path, 
     last
 }
 
-/// Medio con nombre conocido. Si ya existe (reintento), no se vuelve a bajar.
-async fn get_file(client: &reqwest::Client, url: &str, dest: &Path, max: u64) -> Fetch {
-    if dest.is_file() {
-        return hash_file(dest);
+/// La posición del medio puede reutilizarse tras una edición. El manifiesto acredita su origen.
+fn cached_media(url: &str, dest: &Path, max: u64, previous: Option<&SavedFile>) -> Option<Fetched> {
+    let previous = previous.filter(|file| file.url == url && file.status == "ok" && file.size <= max)?;
+    match hash_file(dest) {
+        Fetch::Done(file) if file.size == previous.size && file.sha256 == previous.sha256 => Some(file),
+        _ => None,
+    }
+}
+
+async fn get_file(client: &reqwest::Client, url: &str, dest: &Path, max: u64, previous: Option<&SavedFile>) -> Fetch {
+    if let Some(file) = cached_media(url, dest, max, previous) {
+        return Fetch::Done(file);
     }
     let part = part_path(dest);
     match fetch_to(client, url, &part, max, false).await {
@@ -400,6 +436,12 @@ async fn fetch_once(client: &reqwest::Client, url: &str, part: &Path, max: u64, 
 /// `n` es la posición del vídeo entre los vídeos del post (yt-dlp los trata como lista).
 async fn ytdlp_download(post_url: &str, n: usize, dest: &Path) -> Fetch {
     let tmp = dest.with_extension("ytdlp.mp4");
+    // yt-dlp puede dar por completada una descarga si encuentra un temporal de otro intento.
+    if let Err(e) = std::fs::remove_file(&tmp) {
+        if e.kind() != std::io::ErrorKind::NotFound {
+            return Fetch::Failed(fail_with("disk_write", e));
+        }
+    }
     let (url, out) = (post_url.to_string(), tmp.clone());
     let ran = tauri::async_runtime::spawn_blocking(move || {
         std::process::Command::new(sources::ytdlp_binary())
@@ -416,16 +458,18 @@ async fn ytdlp_download(post_url: &str, n: usize, dest: &Path) -> Fetch {
             .output()
     })
     .await;
-    match ran {
-        Ok(Ok(o)) if o.status.success() && tmp.is_file() => match std::fs::rename(&tmp, dest) {
-            Ok(()) => hash_file(dest),
-            Err(e) => Fetch::Failed(fail_with("disk_write", e)),
+    let result = match ran {
+        Ok(Ok(o)) if o.status.success() && tmp.is_file() => match hash_file(&tmp) {
+            Fetch::Done(file) => match std::fs::rename(&tmp, dest) {
+                Ok(()) => return Fetch::Done(file),
+                Err(e) => Fetch::Failed(fail_with("disk_write", e)),
+            },
+            failure => failure,
         },
-        _ => {
-            let _ = std::fs::remove_file(&tmp);
-            Fetch::Failed(fail("video_unavailable"))
-        }
-    }
+        _ => Fetch::Failed(fail("video_unavailable")),
+    };
+    let _ = std::fs::remove_file(&tmp);
+    result
 }
 
 fn hash_file(path: &Path) -> Fetch {
@@ -459,6 +503,103 @@ fn record(path: String, url: &str, got: Fetch) -> Option<SavedFile> {
     Some(SavedFile { path, url: url.to_string(), status: status.into(), size, sha256, error, alt: None })
 }
 
+fn escape_markdown(text: &str) -> String {
+    let mut escaped = String::new();
+    for ch in text.chars() {
+        if matches!(ch, '\\' | '`' | '*' | '_' | '~' | '!' | '[' | ']' | '<' | '>' | '#' | '|') {
+            escaped.push('\\');
+        }
+        escaped.push(ch);
+    }
+    escaped
+}
+
+fn markdown_span(span: &ArticleSpan) -> String {
+    let plain = span.text.trim();
+    if plain.is_empty() {
+        return span.text.clone();
+    }
+    let mut content = escape_markdown(plain);
+    for style in &span.styles {
+        let marker = match style.as_str() {
+            "bold" => "**",
+            "italic" => "_",
+            "strike" | "strikethrough" => "~~",
+            "code" => {
+                let delimiter = "`".repeat(plain.split(|ch| ch != '`').map(str::len).max().unwrap_or(0) + 1);
+                content = if plain.starts_with('`') || plain.ends_with('`') {
+                    format!("{delimiter} {plain} {delimiter}")
+                } else {
+                    format!("{delimiter}{plain}{delimiter}")
+                };
+                continue;
+            }
+            _ => continue,
+        };
+        content = format!("{marker}{content}{marker}");
+    }
+    if let Some(url) = span.href.as_deref().and_then(|href| reqwest::Url::parse(href).ok()).filter(|url| matches!(url.scheme(), "https" | "http")) {
+        content = format!("[{content}](<{url}>)");
+    }
+    let left = span.text.len() - span.text.trim_start().len();
+    let right = span.text.trim_end().len();
+    format!("{}{}{}", &span.text[..left], content, &span.text[right..])
+}
+
+fn render_article_markdown(post: &Post, article: &ArticleView, files: &[SavedFile], lang: &str) -> String {
+    let [unknown_date, view, missing_image] = if lang == "en" {
+        ["Unknown date", "View on X", "Image unavailable offline"]
+    } else {
+        ["Fecha desconocida", "Ver en X", "Imagen sin descarga local"]
+    };
+    let image = |url: &str| {
+        // El manifiesto identifica la foto por su URL aunque otra descarga anterior haya fallado.
+        files.iter().find(|f| f.url == url && f.status == "ok" && f.path.starts_with("media/"))
+            .map(|f| format!("![{}]({})", escape_markdown(f.alt.as_deref().unwrap_or_default()), f.path))
+            .unwrap_or_else(|| format!("*{missing_image}*"))
+    };
+    let mut md = format!(
+        "# {}\n\n{} (@{}) · {} · [{view}]({})\n\n",
+        escape_markdown(&article.title), escape_markdown(&post.author.name), escape_markdown(&post.author.handle),
+        post.created_at.as_deref().unwrap_or(unknown_date), post.url,
+    );
+    if let Some(url) = &article.cover_url {
+        md += &image(url);
+        md += "\n\n";
+    }
+    for block in &article.blocks {
+        let content = match block {
+            ArticleBlock::Text { kind, spans } if kind == "code-block" => {
+                let code: String = spans.iter().map(|span| span.text.as_str()).collect();
+                let fence = "`".repeat((code.split(|ch| ch != '`').map(str::len).max().unwrap_or(0) + 1).max(3));
+                format!("{fence}\n{code}\n{fence}")
+            }
+            ArticleBlock::Text { kind, spans } => {
+                let text: String = spans.iter().map(markdown_span).collect();
+                let prefix = match kind.as_str() {
+                    "header-one" => "# ",
+                    "header-two" => "## ",
+                    "header-three" => "### ",
+                    "header-four" => "#### ",
+                    "header-five" => "##### ",
+                    "header-six" => "###### ",
+                    "blockquote" => "> ",
+                    "unordered-list-item" => "- ",
+                    "ordered-list-item" => "1. ",
+                    _ => "",
+                };
+                format!("{prefix}{text}")
+            }
+            ArticleBlock::Markdown { text } => text.clone(),
+            ArticleBlock::Image { url } => image(url),
+            ArticleBlock::Divider => "---".into(),
+        };
+        md += &content;
+        md += "\n\n";
+    }
+    md
+}
+
 fn render_markdown(post: &Post, files: &[SavedFile], lang: &str) -> String {
     // post.md es para leerlo fuera de Mirlo: títulos en el idioma de la app al guardar
     let [unknown_date, view, media_h, links_h, docs_h, quoting] = if lang == "en" {
@@ -471,11 +612,17 @@ fn render_markdown(post: &Post, files: &[SavedFile], lang: &str) -> String {
     md += &post.text;
     md += "\n";
     let ok = |prefix: &str| files.iter().filter(move |f| f.status == "ok" && f.path.starts_with(prefix)).collect::<Vec<_>>();
-    let media = ok("media/");
-    if !media.is_empty() {
+    let posts = std::iter::once(("", post)).chain(post.quoted.as_deref().map(|q| ("q", q)));
+    let mut media = posts.flat_map(|(prefix, p)| {
+        p.media.iter().enumerate().filter_map(move |(i, m)| {
+            // Una descarga puede faltar o usar otra URL. La ruta conserva su posición original.
+            let path = media_path(prefix, i + 1, m.kind, &m.url);
+            files.iter().find(|f| f.path == path && f.status == "ok").map(|f| (f, m))
+        })
+    }).peekable();
+    if media.peek().is_some() {
         md += &format!("\n## {media_h}\n\n");
-        let alts = post.media.iter().chain(post.quoted.iter().flat_map(|q| q.media.iter()));
-        for (f, m) in media.iter().zip(alts) {
+        for (f, m) in media {
             let alt = m.alt_text.as_deref().unwrap_or("").replace(['[', ']', '\n'], " ");
             md += &if m.kind == MediaKind::Photo { format!("![{alt}]({})\n", f.path) } else { format!("- [{}]({})\n", f.path, f.path) };
         }
@@ -559,10 +706,10 @@ mod tests {
     #[test]
     fn media_names_are_numbered_with_safe_extensions() {
         let p = post("photos_4");
-        assert_eq!(media_name("", 1, p.media[0].kind, &p.media[0].url), "01.jpg");
-        assert_eq!(media_name("q", 2, MediaKind::Gif, "https://video.twimg.com/x.mp4"), "q02.mp4");
-        assert_eq!(media_name("", 3, MediaKind::Photo, "https://pbs.twimg.com/media/a.exe?name=orig"), "03.jpg");
-        assert_eq!(media_name("", 4, MediaKind::Photo, "https://pbs.twimg.com/media/a.PNG?name=orig"), "04.png");
+        assert_eq!(media_path("", 1, p.media[0].kind, &p.media[0].url), "media/01.jpg");
+        assert_eq!(media_path("q", 2, MediaKind::Gif, "https://video.twimg.com/x.mp4"), "media/q02.mp4");
+        assert_eq!(media_path("", 3, MediaKind::Photo, "https://pbs.twimg.com/media/a.exe?name=orig"), "media/03.jpg");
+        assert_eq!(media_path("", 4, MediaKind::Photo, "https://pbs.twimg.com/media/a.PNG?name=orig"), "media/04.png");
     }
 
     #[test]
@@ -596,14 +743,39 @@ mod tests {
         let dir = tmp("ok");
         let base = serve(vec![http("200 OK", "image/jpeg", "abc")]);
         let dest = dir.join("media/01.jpg");
-        let got = tauri::async_runtime::block_on(get_file(&reqwest::Client::new(), &format!("{base}/a.jpg"), &dest, u64::MAX));
+        let url = format!("{base}/a.jpg");
+        let got = tauri::async_runtime::block_on(get_file(&reqwest::Client::new(), &url, &dest, u64::MAX, None));
         let want = "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"; // sha256("abc")
         assert_eq!(got, Fetch::Done(Fetched { size: 3, sha256: want.into(), ext: None }));
         assert_eq!(std::fs::read(&dest).unwrap(), b"abc");
         assert!(!part_path(&dest).exists(), "no queda el .part");
         // reintento: el archivo ya está, no se pide otra vez (el servidor ya no responde)
-        let again = tauri::async_runtime::block_on(get_file(&reqwest::Client::new(), &format!("{base}/a.jpg"), &dest, u64::MAX));
+        let previous = record("media/01.jpg".into(), &url, got).unwrap();
+        let again = tauri::async_runtime::block_on(get_file(&reqwest::Client::new(), &url, &dest, u64::MAX, Some(&previous)));
         assert!(matches!(again, Fetch::Done(f) if f.sha256 == want));
+    }
+
+    #[test]
+    fn changed_media_url_never_reuses_previous_bytes() {
+        let dest = tmp("changed-media").join("media/01.jpg");
+        let client = reqwest::Client::new();
+        let base = serve(vec![
+            http("200 OK", "image/jpeg", "foto anterior"),
+            http("404 Not Found", "text/plain", ""),
+            http("200 OK", "image/jpeg", "foto editada"),
+        ]);
+        let old_url = format!("{base}/old.jpg");
+        let new_url = format!("{base}/new.jpg");
+        let downloaded = tauri::async_runtime::block_on(get_file(&client, &old_url, &dest, u64::MAX, None));
+        let previous = record("media/01.jpg".into(), &old_url, downloaded).unwrap();
+        assert_eq!(previous.status, "ok");
+
+        let retry = |url: &str| tauri::async_runtime::block_on(get_file(&client, url, &dest, u64::MAX, Some(&previous)));
+        assert!(matches!(retry(&old_url), Fetch::Done(file) if file.sha256 == previous.sha256));
+        assert!(matches!(retry(&new_url), Fetch::Failed(error) if error == "http: 404 Not Found"));
+        assert_eq!(std::fs::read(&dest).unwrap(), b"foto anterior");
+        assert!(matches!(retry(&new_url), Fetch::Done(file) if file.sha256 != previous.sha256));
+        assert_eq!(std::fs::read(&dest).unwrap(), b"foto editada");
     }
 
     #[test]
@@ -616,16 +788,20 @@ mod tests {
             http("200 OK", "video/mp4", "720p"),
         ]);
         let (big, small) = (format!("{base}/1080.mp4"), format!("{base}/720.mp4"));
-        let (url, got) = tauri::async_runtime::block_on(get_video(&c, &[&big, &small], &dest, 10));
+        let (url, got) = tauri::async_runtime::block_on(get_video(&c, &[&big, &small], &dest, 10, None));
         assert_eq!(url, small, "se queda con la que cabe");
         assert!(matches!(got, Fetch::Done(Fetched { size: 4, .. })));
         assert_eq!(std::fs::read(&dest).unwrap(), b"720p");
+        let previous = record("media/01.mp4".into(), url, got).unwrap();
+        let (url, got) = tauri::async_runtime::block_on(get_video(&c, &[&big, &small], &dest, 10, Some(&previous)));
+        assert_eq!(url, small, "no confundir un archivo cacheado con la variante de mayor calidad");
+        assert!(matches!(got, Fetch::Done(file) if file.sha256 == previous.sha256));
 
         // ninguna cabe: se omite con el tope en MB, sin dejar basura
         let dest = dir.join("media/02.mp4");
         let base = serve(vec![http("200 OK", "video/mp4", "grande"), http("200 OK", "video/mp4", "grande")]);
         let (a, b) = (format!("{base}/a.mp4"), format!("{base}/b.mp4"));
-        let (_, got) = tauri::async_runtime::block_on(get_video(&c, &[&a, &b], &dest, 3));
+        let (_, got) = tauri::async_runtime::block_on(get_video(&c, &[&a, &b], &dest, 3, None));
         assert_eq!(got, Fetch::Skipped(Some("too_big: 1".into())));
         assert!(!dest.exists() && !part_path(&dest).exists());
     }
@@ -659,6 +835,96 @@ mod tests {
         assert!(md.contains("[media/01.mp4](media/01.mp4)"));
         assert!(md.contains("## Cita a @"));
         assert!(!md.contains("t.co/"));
+    }
+
+    #[test]
+    fn markdown_keeps_media_metadata_after_a_failed_download() {
+        let mut p = post("quote");
+        let mut photo = post("photo_1").media.remove(0);
+        photo.alt_text = Some("foto principal".into());
+        p.media[0].kind = MediaKind::Video;
+        p.media.insert(0, photo.clone());
+        photo.alt_text = Some("foto citada".into());
+        p.quoted.as_mut().unwrap().media.push(photo.clone());
+
+        let saved = |path: &str, url: &str, status: &str| SavedFile {
+            path: path.into(), url: url.into(), status: status.into(), size: 1,
+            sha256: String::new(), error: None, alt: None,
+        };
+        let files = [
+            saved("media/01.jpg", &photo.url, "error"),
+            saved("media/02.mp4", "https://video.twimg.com/smaller.mp4", "ok"),
+            saved("media/q01.jpg", &photo.url, "ok"),
+        ];
+        let md = render_markdown(&p, &files, "es");
+        assert!(md.contains("[media/02.mp4](media/02.mp4)\n![foto citada](media/q01.jpg)"));
+        assert!(!md.contains("foto principal"));
+    }
+
+    #[test]
+    fn article_body_survives_saving_and_is_searchable() {
+        use crate::article::parse_fxtwitter_article;
+        use crate::db::{self, Filter};
+
+        let raw = include_str!("../../tests/fixtures/fxtwitter_article.json");
+        let id = crate::x_url::status_id("https://x.com/example/article/123").unwrap();
+        let (mut post, partial, article) = parse_fxtwitter_article(raw, &id).unwrap().unwrap();
+        assert!(post.text.contains("Último párrafo con ornitología."));
+        assert!(!partial);
+        assert!(parse_fxtwitter_article(raw, "456").is_err());
+        let mut preview_only: serde_json::Value = serde_json::from_str(raw).unwrap();
+        preview_only["tweet"]["article"]["content"] = serde_json::Value::Null;
+        assert!(parse_fxtwitter_article(&preview_only.to_string(), &id).is_err());
+
+        let cover = "https://pbs.twimg.com/media/cover.jpg";
+        let inline = "https://pbs.twimg.com/media/inline.png";
+        assert_eq!(post.media.iter().map(|m| m.url.as_str()).collect::<Vec<_>>(), [cover, inline]);
+        let files = [record("media/02.png".into(), inline, Fetch::Done(Fetched { size: 1, sha256: "sha".into(), ext: None })).unwrap()];
+        let markdown = render_article_markdown(&post, &article, &files, "es");
+        assert!(markdown.starts_with("# Una bóveda para artículos\n\n"));
+        assert!(markdown.contains("## Un subtítulo\n\n**Primer** párrafo."));
+        assert!(markdown.contains("```js\nlet n = 1;\n```\n\n![](media/02.png)\n\nÚltimo párrafo"));
+        assert_eq!(markdown.matches("media/02.png").count(), 1);
+        assert!(markdown.contains("Imagen sin descarga local"));
+
+        // El guardado del texto se prueba sin descargar las fotos del fixture.
+        post.media.clear();
+        let extracted = Extracted { post, source: "fxtwitter-article", partial, raw_json: raw.into() };
+        let saved = tauri::async_runtime::block_on(save(&tmp("article"), extracted, MAX_DOC_BYTES, "es")).unwrap();
+        assert!(std::fs::read_to_string(saved.dir.join("post.md")).unwrap().contains("## Un subtítulo"));
+        assert_eq!(read_json(&saved.dir).unwrap()["post"]["text"], saved.post.text);
+        let legacy = tmp("article-legacy");
+        let old_json = serde_json::json!({"raw": serde_json::from_str::<serde_json::Value>(raw).unwrap()});
+        std::fs::write(legacy.join("post.json"), old_json.to_string()).unwrap();
+        let recovered = saved_article(&legacy, &id).unwrap();
+        assert!(recovered.blocks.iter().any(|block| matches!(block, ArticleBlock::Image { url } if url == inline)));
+        assert!(saved_article(&legacy, "456").is_none());
+        let conn = db::tests::db();
+        db::upsert(&conn, &saved).unwrap();
+        let rows = db::list(&conn, &Filter { q: Some("ornitología".into()), ..Default::default() }).unwrap();
+        assert_eq!(rows.len(), 1);
+        assert_eq!(rows[0].id, id);
+    }
+
+    #[test]
+    #[ignore]
+    fn live_save_real_article() {
+        let id = "2109284255939297357";
+        let root = tmp("live-article");
+        let saved = tauri::async_runtime::block_on(async {
+            let extracted = sources::extract(id).await.unwrap();
+            assert_eq!(extracted.source, "fxtwitter-article");
+            assert!(extracted.post.text.len() > 5_000);
+            save(&root, extracted, MAX_DOC_BYTES, "es").await.unwrap()
+        });
+        assert_eq!(saved.post.id, id);
+        let markdown = std::fs::read_to_string(saved.dir.join("post.md")).unwrap();
+        let article = saved_article(&saved.dir, id).unwrap();
+        assert_eq!(article.blocks.iter().filter(|block| matches!(block, ArticleBlock::Markdown { .. })).count(), 17);
+        assert_eq!(article.blocks.iter().filter(|block| matches!(block, ArticleBlock::Image { .. })).count(), 5);
+        assert_eq!(saved.files.iter().filter(|f| f.path.starts_with("media/") && f.status == "ok").count(), 6);
+        assert_eq!(markdown.matches("](media/").count(), 6);
+        assert!(markdown.lines().any(|line| line.starts_with("## ")));
     }
 
     /// Contra X de verdad: `cargo test live_save -- --ignored --nocapture`

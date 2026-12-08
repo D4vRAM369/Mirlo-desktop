@@ -1,6 +1,7 @@
 //! Cadena de fuentes: syndication → yt-dlp → oEmbed.
 //! Cada una devuelve JSON que interpreta `parser`; aquí solo hay red y procesos.
 
+use crate::article::parse_fxtwitter_article;
 use crate::error::fail_with;
 use crate::parser::{self, ParseError, Post};
 use serde::Serialize;
@@ -10,7 +11,7 @@ use std::time::Duration;
 #[derive(Debug, Serialize)]
 pub struct Extracted {
     pub post: Post,
-    /// "syndication" | "yt-dlp" | "oembed": se guarda en la BD para saber de dónde vino
+    /// Se guarda en la BD para saber de dónde vino.
     pub source: &'static str,
     /// true si falta algo (texto recortado, sin medios, enlaces sin expandir)
     pub partial: bool,
@@ -20,6 +21,7 @@ pub struct Extracted {
 }
 
 pub(crate) const UA: &str = "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130 Safari/537.36";
+pub(crate) const ARTICLE_SOURCE: &str = "fxtwitter-article";
 
 pub async fn extract(id: &str) -> Result<Extracted, String> {
     let client = reqwest::Client::builder()
@@ -30,8 +32,13 @@ pub async fn extract(id: &str) -> Result<Extracted, String> {
     let mut tried = Vec::new();
 
     match get(&client, &syndication_url(id)).await {
-        Ok(raw) => match parser::parse_tweet(&raw) {
-            Ok(mut post) => {
+        Ok(raw) => match parser::parse_syndication(&raw) {
+            Ok((_, true)) => {
+                return extract_article(&client, id).await
+                    .and_then(|article| article.ok_or_else(|| "missing article body".to_string()))
+                    .map_err(|e| fail_with("article_unavailable", e));
+            }
+            Ok((mut post, false)) => {
                 let mut source = "syndication";
                 // X corta los posts largos a ~280: FxTwitter da el texto completo (solo el texto)
                 if post.text_truncated {
@@ -48,6 +55,11 @@ pub async fn extract(id: &str) -> Result<Extracted, String> {
             Err(e) => tried.push(format!("syndication: {}", describe(&e))),
         },
         Err(e) => tried.push(format!("syndication: {e}")),
+    }
+
+    // Syndication puede faltar aunque FxTwitter tenga el artículo completo.
+    if let Ok(Some(article)) = extract_article(&client, id).await {
+        return Ok(article);
     }
 
     let post_url = format!("https://x.com/i/status/{id}");
@@ -71,6 +83,12 @@ pub async fn extract(id: &str) -> Result<Extracted, String> {
     // syndication y oEmbed sin red a la vez: el problema es la conexión, no el post
     let offline = tried.iter().filter(|t| t.starts_with("syndication: network") || t.starts_with("oEmbed: network")).count() == 2;
     Err(fail_with(if offline { "offline" } else { "post_unavailable" }, tried.join(" · ")))
+}
+
+async fn extract_article(client: &reqwest::Client, id: &str) -> Result<Option<Extracted>, String> {
+    let raw = get(client, &format!("https://api.fxtwitter.com/status/{id}")).await?;
+    let article = parse_fxtwitter_article(&raw, id).map_err(|e| describe(&e))?;
+    Ok(article.map(|(post, partial, _)| Extracted { post, source: ARTICLE_SOURCE, partial, raw_json: raw }))
 }
 
 /// Token del embed oficial: (id / 1e15) · π en base 36 sin ceros ni punto.

@@ -36,6 +36,9 @@ const cases = [
   ['una foto no es el enlace del post', button(link('/a/status/777/photo/1'), link('/a/status/888')), '/a', '888'],
   ['sin fecha reconocible: no se adivina', button(link('/a/status/999', { date: false })), '/a/status/1', null],
   ['visor de foto, fuera de article', { closest: () => null }, '/a/status/123/photo/1', '123'],
+  ['Artículo de un autor, fuera de article', { closest: () => null }, '/a/article/123', '123'],
+  ['enlace de fecha de un Artículo', button(link('/a/article/123')), '/home', '123'],
+  ['ID de entidad de Artículo sin post asociado', { closest: () => null }, '/i/article/123', null],
   ['fuera de article y sin post en la URL', { closest: () => null }, '/home', null],
 ]
 for (const [name, trigger, path, expected] of cases) assert.equal(postId(trigger, path), expected, name)

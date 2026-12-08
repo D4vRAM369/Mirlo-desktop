@@ -1,4 +1,4 @@
-//! Valida lo que pega el usuario. Solo se acepta un post de X y se devuelve su ID numérico:
+//! Valida lo que pega el usuario y devuelve el ID numérico del post de X:
 //! el backend nunca hace peticiones a una URL arbitraria (evita SSRF).
 
 use crate::error::fail;
@@ -18,6 +18,16 @@ pub fn status_id(input: &str) -> Result<String, String> {
         return Err(fail("host_not_allowed"));
     }
     let segments: Vec<&str> = url.path_segments().map(|s| s.collect()).unwrap_or_default();
+    if let [author, "article", id] | [author, "article", id, ""] = segments.as_slice() {
+        if *author == "i" {
+            // El enlace interno identifica la entidad Article, no el post que la publica.
+            return Err(fail("article_post_link_required"));
+        }
+        if !author.is_empty() && author.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_') {
+            return post_id(id);
+        }
+        return Err(fail("not_a_post"));
+    }
     // /usuario/status/ID, /i/status/ID o /i/web/status/ID; lo que venga detrás (/photo/1) se ignora
     let id = segments
         .windows(2)
@@ -98,6 +108,7 @@ mod tests {
             ("https://mobile.twitter.com/a/status/123", "123"),
             ("https://x.com/i/web/status/123", "123"),
             ("http://WWW.X.COM/a/status/9", "9"),
+            ("https://x.com/author_1/article/2026531440414925307/?s=20", "2026531440414925307"),
         ] {
             assert_eq!(status_id(input).as_deref(), Ok(id), "{input}");
         }
@@ -126,5 +137,7 @@ mod tests {
         assert_eq!(status_id("https://evil.com/a/status/1"), Err("host_not_allowed".into()));
         assert_eq!(status_id("https://x.com/jack"), Err("not_a_post".into()));
         assert_eq!(status_id("https://x.com/a/status/12ab"), Err("invalid_post_id".into()));
+        assert_eq!(status_id("https://x.com/i/article/2023495526877155328"), Err("article_post_link_required".into()));
+        assert_eq!(status_id("https://x.com/author/article/12ab"), Err("invalid_post_id".into()));
     }
 }

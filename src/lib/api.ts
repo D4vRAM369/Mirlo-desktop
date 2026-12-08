@@ -36,6 +36,24 @@ export interface FileRow {
   alt: string | null
 }
 
+export interface ArticleSpan {
+  text: string
+  styles: string[]
+  href?: string | null
+}
+
+export type ArticleBlock =
+  | { type: 'text'; kind: string; spans: ArticleSpan[] }
+  | { type: 'markdown'; text: string }
+  | { type: 'image'; url: string; alt?: string }
+  | { type: 'divider' }
+
+export interface ArticleView {
+  title: string
+  blocks: ArticleBlock[]
+  cover_url: string | null
+}
+
 /** Misma paleta que organize::COLORS; cada nombre es un token --tag-<color> de app.css. */
 export const TAG_COLORS = ['red', 'orange', 'yellow', 'green', 'teal', 'blue', 'purple', 'pink'] as const
 
@@ -58,6 +76,7 @@ export interface Detail {
   post: PostRow
   files: FileRow[]
   tags: Tag[]
+  article: ArticleView | null
 }
 
 export interface Filter {
@@ -112,8 +131,9 @@ export const fileUrl = (dir: string, path: string) => convertFileSrc(`${dir}/${p
 
 /** Misma regla que x_url.rs, solo para decidir si el campo guarda o busca. Rust valida de verdad. */
 export const looksLikePostUrl = (s: string) =>
-  /^https?:\/\/(www\.|mobile\.)?(x|twitter)\.com\/.+\/status(es)?\/\d+/i.test(s.trim())
+  /^https?:\/\/(www\.|mobile\.)?(x|twitter)\.com\/(?:.+\/status(?:es)?|\w+\/article)\/\d+/i.test(s.trim())
 export const openOnX = (id: string) => invoke<void>('open_on_x', { id })
+export const openArticleLink = (url: string) => invoke<void>('open_article_link', { url })
 
 /** Vídeo como URL blob: (WebKitGTK no reproduce vídeos por el protocolo asset:). Libérala con URL.revokeObjectURL. */
 export async function videoUrl(id: string, path: string) {

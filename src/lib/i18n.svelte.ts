@@ -96,6 +96,10 @@ const es = {
   'read.label': 'Post abierto',
   'read.retry': 'Reintentar',
   'read.open_folder': 'Abrir carpeta',
+  'read.copy_code': 'Copiar código',
+  'read.code_copied': 'Copiado',
+  'read.article_image_unavailable': 'Imagen sin descargar.',
+  'read.article_image': 'Imagen del artículo',
   'read.view_on_x': 'Ver en X',
   'read.quoting': 'Cita a @{user}',
   'read.files': 'Archivos en disco',
@@ -157,7 +161,10 @@ const es = {
   'err.invalid_link': 'No es un enlace válido.',
   'err.link_scheme': 'El enlace debe empezar por https://',
   'err.host_not_allowed': 'Solo se aceptan enlaces de x.com o twitter.com.',
-  'err.not_a_post': 'El enlace no apunta a un post (falta /status/).',
+  'err.not_a_post': 'El enlace no apunta a un post ni a un Artículo de X.',
+  'err.article_post_link_required': 'Copia el enlace del post que publicó el Artículo (/status/), o el del Artículo con el nombre de usuario.',
+  'err.article_unavailable': 'No se pudo obtener el cuerpo del Artículo. Puedes volver a intentarlo.',
+  'err.article_copy_preserved': 'El reintento no recuperó el Artículo. Se conservó la copia que ya tenías guardada.',
   'err.invalid_post_id': 'El número del post no es válido.',
   'err.offline': 'Sin conexión: no se pudo contactar con X.',
   'err.post_unavailable': 'No se pudo leer el post. Puede estar borrado o ser privado.',
@@ -246,7 +253,7 @@ const es = {
   'x.connected': '✓ Conectado con X',
   'err.register_failed': 'No se pudieron registrar los enlaces de Mirlo.',
   'err.delivery_failed': 'No se pudo preparar la instalación. Usa «Copiar script».',
-  'err.copy_failed': 'No se pudo copiar el script.',
+  'err.copy_failed': 'No se pudo copiar al portapapeles.',
 }
 
 type Key = keyof typeof es
@@ -343,6 +350,10 @@ const en: Record<Key, string> = {
   'read.label': 'Open post',
   'read.retry': 'Retry',
   'read.open_folder': 'Open folder',
+  'read.copy_code': 'Copy code',
+  'read.code_copied': 'Copied',
+  'read.article_image_unavailable': 'Image unavailable offline.',
+  'read.article_image': 'Article image',
   'read.view_on_x': 'View on X',
   'read.quoting': 'Quoting @{user}',
   'read.files': 'Files on disk',
@@ -404,7 +415,10 @@ const en: Record<Key, string> = {
   'err.invalid_link': 'That is not a valid link.',
   'err.link_scheme': 'The link must start with https://',
   'err.host_not_allowed': 'Only x.com and twitter.com links are accepted.',
-  'err.not_a_post': 'The link does not point to a post (missing /status/).',
+  'err.not_a_post': 'This link does not point to an X post or Article.',
+  'err.article_post_link_required': 'Copy the link to the post that published the Article (/status/), or the Article link that includes the username.',
+  'err.article_unavailable': 'Could not retrieve the Article body. You can try again.',
+  'err.article_copy_preserved': 'The retry did not retrieve the Article. Your previous saved copy was kept.',
   'err.invalid_post_id': 'The post number is not valid.',
   'err.offline': 'No connection: could not reach X.',
   'err.post_unavailable': 'Could not read the post. It may have been deleted or be private.',
@@ -493,7 +507,7 @@ const en: Record<Key, string> = {
   'x.connected': '✓ Connected to X',
   'err.register_failed': 'Could not register Mirlo links.',
   'err.delivery_failed': 'Could not prepare the installation. Use “Copy script”.',
-  'err.copy_failed': 'Could not copy the script.',
+  'err.copy_failed': 'Could not copy to the clipboard.',
 }
 
 export type Lang = 'es' | 'en'

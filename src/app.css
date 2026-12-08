@@ -17,6 +17,7 @@
   --warn: #9a5f00;
   --err: #b3261e;
   --err-soft: #fbe9e7;
+  --read-weight: 350; /* texto de posts y Artículos */
   /* paleta de etiquetas: 8 tonos con contraste ≥ 3:1 sobre --paper y --pane en cada tema */
   --tag-red: #c62828; --tag-orange: #b85600; --tag-yellow: #8a6d00; --tag-green: #2e7d32;
   --tag-teal: #00796b; --tag-blue: #1e5bd6; --tag-purple: #7b3fbf; --tag-pink: #c2185b;

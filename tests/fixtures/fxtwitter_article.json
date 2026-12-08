@@ -1,0 +1,30 @@
+{
+  "tweet": {
+    "id": "123",
+    "text": "https://x.com/i/article/456",
+    "author": {"screen_name": "example", "name": "Example"},
+    "created_timestamp": 1774096424,
+    "article": {
+      "id": "456",
+      "title": "Una bóveda para artículos",
+      "preview_text": "Solo la vista previa",
+      "cover_media": {"media_info": {"original_img_url": "https://pbs.twimg.com/media/cover.jpg"}},
+      "media_entities": [
+        {"media_id": "789", "media_info": {"original_img_url": "https://pbs.twimg.com/media/inline.png"}}
+      ],
+      "content": {
+        "blocks": [
+          {"type": "header-two", "text": "Un subtítulo"},
+          {"type": "unstyled", "text": "Primer párrafo.", "inlineStyleRanges": [{"offset": 0, "length": 6, "style": "Bold"}]},
+          {"type": "atomic", "text": " ", "entityRanges": [{"key": 0, "offset": 0, "length": 1}]},
+          {"type": "atomic", "text": " ", "entityRanges": [{"key": 1, "offset": 0, "length": 1}]},
+          {"type": "unstyled", "text": "Último párrafo con ornitología."}
+        ],
+        "entityMap": [
+          {"key": "1", "value": {"type": "MEDIA", "data": {"mediaItems": [{"mediaId": "789"}]}}},
+          {"key": "0", "value": {"type": "MARKDOWN", "data": {"markdown": "**Un bloque**\n\n```js\nlet n = 1;\n```"}}}
+        ]
+      }
+    }
+  }
+}

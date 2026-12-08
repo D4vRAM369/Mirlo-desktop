@@ -145,6 +145,7 @@ pub struct Detail {
     pub post: PostRow,
     pub files: Vec<FileRow>,
     pub tags: Vec<Tag>,
+    pub article: Option<crate::article::ArticleView>,
 }
 
 #[derive(Debug, Default, Deserialize)]
@@ -285,6 +286,14 @@ pub fn record_error(conn: &Connection, id: &str, url: &str, error: &str) -> rusq
     Ok(())
 }
 
+pub fn has_saved_article(conn: &Connection, id: &str) -> rusqlite::Result<bool> {
+    conn.query_row(
+        "SELECT EXISTS(SELECT 1 FROM posts WHERE id = ?1 AND source = ?2 AND dir IS NOT NULL)",
+        params![id, crate::sources::ARTICLE_SOURCE],
+        |r| r.get(0),
+    )
+}
+
 pub fn get(conn: &Connection, id: &str) -> rusqlite::Result<Option<Detail>> {
     let post = conn
         .query_row(&format!("SELECT {COLUMNS} FROM posts WHERE id = ?1"), [id], to_row)
@@ -296,7 +305,7 @@ pub fn get(conn: &Connection, id: &str) -> rusqlite::Result<Option<Detail>> {
             Ok(FileRow { path: r.get(0)?, url: r.get(1)?, status: r.get(2)?, size: r.get::<_, i64>(3)? as u64, sha256: r.get(4)?, error: r.get(5)?, alt: r.get(6)? })
         })?
         .collect::<rusqlite::Result<_>>()?;
-    Ok(Some(Detail { post, files, tags: organize::tags_of(conn, id)? }))
+    Ok(Some(Detail { post, files, tags: organize::tags_of(conn, id)?, article: None }))
 }
 
 pub fn list(conn: &Connection, f: &Filter) -> rusqlite::Result<Vec<PostRow>> {
