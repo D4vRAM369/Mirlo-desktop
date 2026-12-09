@@ -17,7 +17,8 @@ Guarda y lee Artículos de X con formato. · *Save and read formatted X Articles
 - Si cambia la URL de una imagen, se descarga de nuevo en lugar de reutilizar el archivo anterior.
 - `F`, `R` y el resto de atajos de la ficha actúan solo sobre el post que tienes abierto, aunque cambies de post rápido.
 - El texto de posts y Artículos se ve con peso normal, sin parecer negrita.
-- yt-dlp actualizado a 2026.12.06.
+- yt-dlp actualizado a 2026.12.06. Al compilar se verifica la firma GPG oficial de yt-dlp antes de empaquetarlo.
+- Mirlo avisa al abrirse cuando hay una versión nueva y la instala con un clic, en el mismo formato con el que lo instalaste (.deb, .rpm, AppImage, MSI, instalador .exe o .app). Las actualizaciones van firmadas y Mirlo comprueba la firma antes de instalar. Esta es la última versión que tendrás que descargar a mano.
 
 ### English
 
@@ -30,7 +31,8 @@ Guarda y lee Artículos de X con formato. · *Save and read formatted X Articles
 - When an image URL changes, Mirlo downloads it again instead of reusing the old file.
 - `F`, `R` and the other post shortcuts only act on the open post, even when you switch posts quickly.
 - Post and Article text renders at regular weight instead of looking bold.
-- yt-dlp updated to 2026.12.06.
+- yt-dlp updated to 2026.12.06. The build verifies yt-dlp's official GPG signature before bundling it.
+- Mirlo tells you when a new version is out and installs it in one click, in the same format you installed it with (.deb, .rpm, AppImage, MSI, .exe installer or .app). Updates are signed and Mirlo checks the signature before installing. This is the last version you will need to download by hand.
 
 ## [0.5.2] — 2026-12-03
 
