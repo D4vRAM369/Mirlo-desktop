@@ -12,6 +12,7 @@
   import NameEditor from './lib/NameEditor.svelte'
   import Organizer from './lib/Organizer.svelte'
   import Phone from './lib/Phone.svelte'
+  import Updater from './lib/Updater.svelte'
   import { errorParts, errorText, formatDate, formatSize, i18n, setLang, t, withKeys } from './lib/i18n.svelte'
 
   let input = $state('')
@@ -396,6 +397,7 @@
     <button type="button" class="btn" lang={i18n.lang === 'es' ? 'en' : 'es'} onclick={() => setLang(i18n.lang === 'es' ? 'en' : 'es')}>{t('cmd.other_lang')}</button>
   </form>
   <Phone bind:this={phone} />
+  <Updater onmessage={(m) => (message = m)} />
   <Integration bind:this={integration} bind:connected={xConnected} onmessage={(m) => (message = m)} />
   </div>
 

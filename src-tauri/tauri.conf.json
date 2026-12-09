@@ -31,6 +31,12 @@
     }
   },
   "plugins": {
+    "updater": {
+      "pubkey": "PEGA_AQUI_EL_CONTENIDO_DE_mirlo.key.pub",
+      "endpoints": [
+        "https://github.com/D4vRAM369/Mirlo-desktop/releases/latest/download/latest.json"
+      ]
+    },
     "deep-link": {
       "desktop": {
         "schemes": ["mirlo"]
@@ -40,6 +46,7 @@
   "bundle": {
     "active": true,
     "targets": "all",
+    "createUpdaterArtifacts": true,
     "publisher": "D4vRAM369",
     "copyright": "Copyright (C) 2026 D4vRAM369. GPL-3.0-or-later.",
     "category": "Utility",

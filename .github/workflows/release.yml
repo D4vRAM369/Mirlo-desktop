@@ -45,9 +45,13 @@ jobs:
 
       - run: npm ci
 
+      # Firma los instaladores para el actualizador y sube latest.json (lo lee Updater.svelte).
+      # Secretos en Settings → Secrets and variables → Actions; la clave sale de `npm run tauri signer generate`.
       - uses: tauri-apps/tauri-action@v0
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
         with:
           tagName: ${{ github.ref_name }}
           releaseName: Mirlo ${{ github.ref_name }}

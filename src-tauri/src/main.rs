@@ -626,6 +626,9 @@ fn main() {
         }))
         .plugin(tauri_plugin_deep_link::init())
         .plugin(tauri_plugin_dialog::init())
+        // buscar e instalar versiones nuevas firmadas (src/lib/Updater.svelte); process: reiniciar después
+        .plugin(tauri_plugin_updater::Builder::new().build())
+        .plugin(tauri_plugin_process::init())
         .setup(|app| {
             let root = app.path().home_dir()?.join("Mirlo");
             std::fs::create_dir_all(&root)?;
