@@ -8,7 +8,7 @@
   "scripts": {
     "dev": "vite",
     "build": "vite build",
-    "check": "svelte-check --tsconfig ./tsconfig.app.json && tsc -p tsconfig.node.json && node scripts/check-i18n.mjs && node scripts/check-userscript.mjs && node scripts/check-article-markdown.mjs",
+    "check": "svelte-check --tsconfig ./tsconfig.app.json && tsc -p tsconfig.node.json && node scripts/check-i18n.mjs && node scripts/check-userscript.mjs && node scripts/check-article-markdown.mjs && node scripts/check-yt-dlp-signature.mjs",
     "tauri": "tauri",
     "sidecar": "node scripts/fetch-yt-dlp.mjs"
   },
@@ -17,6 +17,7 @@
     "@tauri-apps/cli": "^2.10.0",
     "@tsconfig/svelte": "^5.0.6",
     "@types/node": "^24.10.1",
+    "openpgp": "^6.3.3",
     "svelte": "^5.45.2",
     "svelte-check": "^4.3.4",
     "typescript": "~5.9.3",

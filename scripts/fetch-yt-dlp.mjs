@@ -3,9 +3,15 @@
 // `mirlo-yt-dlp`, que es donde lo busca `sources::ytdlp_binary()`. El prefijo evita chocar con el paquete
 // `yt-dlp` del sistema, que ya es dueño de /usr/bin/yt-dlp (el .deb no se podría instalar).
 // Uso: `npm run sidecar`. Si el archivo ya está y su hash cuadra, no descarga nada.
+//
+// Cadena de confianza: SHA2-256SUMS va firmado con la clave GPG oficial de yt-dlp
+// (scripts/yt-dlp-signing-key.asc, copiada de github.com/yt-dlp/yt-dlp/blob/master/public.key).
+// Primero se verifica esa firma y solo entonces se usa la lista para comprobar el binario.
+// Así una release comprometida en GitHub no basta: haría falta también la clave privada de yt-dlp.
 import { createHash } from 'node:crypto'
 import { execFileSync } from 'node:child_process'
 import { chmodSync, existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
+import { verifySums, SIGNING_FINGERPRINT } from './yt-dlp-signature.mjs'
 
 // Sube la versión aquí cuando X cambie algo y yt-dlp publique el arreglo.
 const VERSION = '2026.12.06'
@@ -29,9 +35,14 @@ async function get(url) {
   return Buffer.from(await res.arrayBuffer())
 }
 
-// La lista de hashes viene de la misma release: protege de descargas corruptas o cortadas,
-// no de una release comprometida en GitHub.
-const sums = (await get(base + 'SHA2-256SUMS')).toString('utf8')
+const [sumsBytes, sumsSig] = await Promise.all([get(base + 'SHA2-256SUMS'), get(base + 'SHA2-256SUMS.sig')])
+const sums = sumsBytes.toString('utf8')
+try {
+  await verifySums(sumsBytes, sumsSig)
+} catch (e) {
+  throw new Error(`Firma GPG de SHA2-256SUMS de yt-dlp ${VERSION} NO válida: no se empaqueta nada. ${e.message}`)
+}
+console.log(`Firma oficial de yt-dlp ${VERSION} verificada (${SIGNING_FINGERPRINT.slice(-16).toUpperCase()})`)
 const want = sums
   .split('\n')
   .map((line) => line.trim().split(/\s+/))
