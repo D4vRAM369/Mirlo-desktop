@@ -2,7 +2,7 @@
 
 Formato: [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) · Versiones: [SemVer](https://semver.org/lang/es/).
 
-## [0.6.0] — En pruebas locales
+## [0.6.0] — 2026-12-09
 
 Guarda y lee Artículos de X con formato. · *Save and read formatted X Articles.*
 
@@ -17,6 +17,7 @@ Guarda y lee Artículos de X con formato. · *Save and read formatted X Articles
 - Si cambia la URL de una imagen, se descarga de nuevo en lugar de reutilizar el archivo anterior.
 - `F`, `R` y el resto de atajos de la ficha actúan solo sobre el post que tienes abierto, aunque cambies de post rápido.
 - El texto de posts y Artículos se ve con peso normal, sin parecer negrita.
+- yt-dlp actualizado a 2026.12.06.
 
 ### English
 
@@ -29,6 +30,7 @@ Guarda y lee Artículos de X con formato. · *Save and read formatted X Articles
 - When an image URL changes, Mirlo downloads it again instead of reusing the old file.
 - `F`, `R` and the other post shortcuts only act on the open post, even when you switch posts quickly.
 - Post and Article text renders at regular weight instead of looking bold.
+- yt-dlp updated to 2026.12.06.
 
 ## [0.5.2] — 2026-12-03
 
