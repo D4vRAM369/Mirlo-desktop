@@ -42,7 +42,7 @@ No account, no cloud, no telemetry.
 
 ## Send from X
 
-Save a post with **Share → Send to Mirlo**, whether Mirlo is open, hidden or closed.
+Save a post with **Share → Send to Mirlo**, whether Mirlo is open, hidden or closed. It also works on X Articles (`x.com/<author>/article/<number>`) with userscript 0.3.0 and Mirlo 0.6.0 or later.
 
 <p align="center">
   <img src="assets/share-menu-en.png" width="290" alt="X's Share menu with three options: Send via Chat, Copy link and Send to Mirlo.">
@@ -64,7 +64,7 @@ With the AppImage, the guide first asks permission to register `mirlo://` links 
 
 1. Install Mirlo with an [installer](https://github.com/D4vRAM369/Mirlo-desktop/releases/latest): the 0.2.0 AppImage does not register `mirlo://` links.
 2. Install [Violentmonkey](https://violentmonkey.github.io/) on Firefox or [Tampermonkey](https://www.tampermonkey.net/) on Chromium, with "Allow User Scripts" turned on.
-3. Open **[mirlo-x.user.js](https://github.com/D4vRAM369/Mirlo-desktop/raw/main/userscript/mirlo-x.user.js)** and confirm the installation.
+3. Install **Send to Mirlo** (0.3.0) from [Greasy Fork](https://greasyfork.org/scripts/606812-enviar-a-mirlo) or open **[mirlo-x.user.js](https://github.com/D4vRAM369/Mirlo-desktop/raw/main/userscript/mirlo-x.user.js)**, and confirm the installation.
 4. Reload X and use **Share → Send to Mirlo**.
 
 </details>

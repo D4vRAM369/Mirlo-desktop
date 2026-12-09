@@ -42,7 +42,7 @@ Sin cuenta, sin nube y sin telemetría.
 
 ## Enviar desde X
 
-Guarda un post con **Compartir → Enviar a Mirlo**, esté Mirlo abierto, oculto o cerrado.
+Guarda un post con **Compartir → Enviar a Mirlo**, esté Mirlo abierto, oculto o cerrado. También funciona en los Artículos de X (`x.com/<autor>/article/<número>`) con el userscript 0.3.0 y Mirlo 0.6.0 o posterior.
 
 <p align="center">
   <img src="assets/share-menu-es.png" width="248" alt="Menú Compartir de X con tres opciones: Enviar a Mirlo, Enviar vía Chat y Copiar vínculo.">
@@ -64,7 +64,7 @@ Con la AppImage, el asistente te pide antes permiso para registrar los enlaces `
 
 1. Instala Mirlo con un [instalador](https://github.com/D4vRAM369/Mirlo-desktop/releases/latest): la AppImage de la 0.2.0 no registra los enlaces `mirlo://`.
 2. Instala [Violentmonkey](https://violentmonkey.github.io/) en Firefox o [Tampermonkey](https://www.tampermonkey.net/) en Chromium, con «Permitir secuencias de comandos del usuario» activado.
-3. Abre **[mirlo-x.user.js](https://github.com/D4vRAM369/Mirlo-desktop/raw/main/userscript/mirlo-x.user.js)** y confirma la instalación.
+3. Instala **Enviar a Mirlo** (0.3.0) desde [Greasy Fork](https://greasyfork.org/es/scripts/606812-enviar-a-mirlo) o abre **[mirlo-x.user.js](https://github.com/D4vRAM369/Mirlo-desktop/raw/main/userscript/mirlo-x.user.js)**, y confirma la instalación.
 4. Recarga X y usa **Compartir → Enviar a Mirlo**.
 
 </details>
