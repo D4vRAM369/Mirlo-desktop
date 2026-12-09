@@ -4,17 +4,13 @@
 
 <p align="center"><a href="README-ES.md">Español</a> · <b>English</b></p>
 
-## Demo screenshots
+## Demo
 
-<table>
-<tr>
-<td width="50%"><img width="1202" height="780" alt="image" src="https://github.com/user-attachments/assets/a2d47736-9a68-490f-8771-b720f992d0fe" />
-<td width="50%"><img <img width="1203" height="890" alt="image" src="https://github.com/user-attachments/assets/8aafff9f-9bad-48cc-b374-6485fd43c056" /></td>
-</tr>
-<tr>
-<td colspan="2"><img width="1108" height="894" alt="image" src="https://github.com/user-attachments/assets/1e119367-70c5-467b-9492-34e5cc30d1bc" />
-</tr>
-</table>
+[![Mirlo Desktop v0.6.0 video preview: a formatted X Article in the local vault](assets/mirlo-desktop-v0.6.0-demo-es.gif)](assets/mirlo-desktop-v0.6.0-demo-es.mp4)
+
+[Watch the MP4 demo](assets/mirlo-desktop-v0.6.0-demo-es.mp4) · 30 seconds · Spanish interface and captions · Fictional data
+
+See how Mirlo renders Markdown in X Articles, displays inline images, copies code blocks, and searches the article text. The demo also shows dark mode and the backup menu.
 
 A local vault for X (Twitter) posts. Paste a post link and Mirlo saves the text, author, date and every file to your own disk: photos at original resolution, videos, GIFs (as MP4) and linked documents (PDF, DOCX…).
 

@@ -4,17 +4,13 @@
 
 <p align="center"><b>Español</b> · <a href="README-EN.md">English</a></p>
 
-## Capturas demo
+## Demo
 
-<table>
-<tr>
-<td width="50%"><img width="1202" height="927" alt="image" src="https://github.com/user-attachments/assets/bcef9059-2964-462a-bbfc-6a9a5c282485" /></td>
-<td width="50%"><img width="1202" height="927" alt="image" src="https://github.com/user-attachments/assets/34d5bf12-e4b2-4491-a59f-34e7a1cb4c5a" /></td>
-</tr>
-<tr>
-<td colspan="2"><img width="2033" height="938" alt="image" src="https://github.com/user-attachments/assets/1bda21e2-8ec4-4a97-9b64-f46153d5d453" /></td>
-</tr>
-</table>
+[![Vista previa del vídeo de Mirlo Desktop v0.6.0: un Artículo de X con formato en la bóveda local](assets/mirlo-desktop-v0.6.0-demo-es.gif)](assets/mirlo-desktop-v0.6.0-demo-es.mp4)
+
+[Ver el vídeo en MP4](assets/mirlo-desktop-v0.6.0-demo-es.mp4) · 30 segundos · En español · Datos ficticios
+
+Mira cómo Mirlo muestra el Markdown de los Artículos de X, respeta la posición de las imágenes, copia bloques de código y busca dentro del texto. La demo también muestra el tema oscuro y el menú de copias de seguridad.
 
 Bóveda local para posts de X (Twitter). Pegas el enlace de un post y Mirlo guarda en tu disco el texto, el autor, la fecha y todos sus archivos: fotos a resolución original, vídeos, GIF (como MP4) y documentos enlazados (PDF, DOCX…).
 
