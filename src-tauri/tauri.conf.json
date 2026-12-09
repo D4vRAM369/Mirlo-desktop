@@ -32,7 +32,7 @@
   },
   "plugins": {
     "updater": {
-      "pubkey": "PEGA_AQUI_EL_CONTENIDO_DE_mirlo.key.pub",
+      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDhDMjA3MjQwRjdDOTg2MTIKUldRU2hzbjNRSElnakR6RVRWUEg2TlFBMDJ0ajhvYzBlMzhnVFQrdE9HTjZPdGlLbTNsOTYwWGQK",
       "endpoints": [
         "https://github.com/D4vRAM369/Mirlo-desktop/releases/latest/download/latest.json"
       ]
