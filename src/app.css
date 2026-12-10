@@ -2,8 +2,20 @@
    Tipografía hiperlegible empaquetada en local (nada de Google Fonts: la app no llama a nadie al abrirse).
    El estado nunca depende solo del color: forma + palabra (✓ Completo, ◐ Parcial, ✕ Error). */
 @import '@fontsource-variable/atkinson-hyperlegible-next';
+@import '@fontsource-variable/instrument-sans';
+@import '@fontsource-variable/newsreader';
+@import '@fontsource-variable/bricolage-grotesque';
+@import '@fontsource-variable/figtree';
+@import '@fontsource-variable/archivo';
+@import '@fontsource/ibm-plex-mono/400.css';
+@import '@fontsource/ibm-plex-mono/600.css';
 
+/* Temas: sin data-theme, Bandeja sigue al sistema (claro/oscuro).
+   Con data-theme="<id>" manda el tema elegido. Ids: light, dark, pizarra, papel, pico, niebla, fosforo, mesa.
+   Cada tema solo cambia variables; ningún componente sabe qué tema hay. */
 :root {
+  --font: 'Atkinson Hyperlegible Next Variable', system-ui, sans-serif;
+  --read-font: var(--font); /* texto de posts y Artículos */
   --bg: #dde3ea; /* chasis */
   --pane: #f5f7f9;
   --paper: #ffffff;
@@ -17,14 +29,20 @@
   --warn: #9a5f00;
   --err: #b3261e;
   --err-soft: #fbe9e7;
-  --read-weight: 300; /* texto de posts y Artículos */
+  --read-weight: 300;
   /* paleta de etiquetas: 8 tonos con contraste ≥ 3:1 sobre --paper y --pane en cada tema */
   --tag-red: #c62828; --tag-orange: #b85600; --tag-yellow: #8a6d00; --tag-green: #2e7d32;
   --tag-teal: #00796b; --tag-blue: #1e5bd6; --tag-purple: #7b3fbf; --tag-pink: #c2185b;
   color-scheme: light;
 }
+/* etiquetas claras sobre fondos oscuros: compartidas por todos los temas oscuros */
+:root[data-theme='dark'], :root[data-theme='pizarra'], :root[data-theme='pico'], :root[data-theme='fosforo'] {
+  --tag-red: #ff8a80; --tag-orange: #ffb74d; --tag-yellow: #ffe066; --tag-green: #81c784;
+  --tag-teal: #4dd0c4; --tag-blue: #82b1ff; --tag-purple: #c39bff; --tag-pink: #f48fb1;
+  color-scheme: dark;
+}
 @media (prefers-color-scheme: dark) {
-  :root:not([data-theme='light']) {
+  :root:not([data-theme]) {
     --bg: #161c23; --pane: #1d252e; --paper: #232c36; --ink: #e3e9ef; --muted: #9aa7b3;
     --line: #34404c; --accent: #8ea6ff; --accent-ink: #10162a; --accent-soft: #2a3557;
     --ok: #63c795; --warn: #e8b24a; --err: #ff8a80; --err-soft: #3a2424; color-scheme: dark;
@@ -32,12 +50,55 @@
     --tag-teal: #4dd0c4; --tag-blue: #82b1ff; --tag-purple: #c39bff; --tag-pink: #f48fb1;
   }
 }
+/* Bandeja oscuro */
 :root[data-theme='dark'] {
   --bg: #161c23; --pane: #1d252e; --paper: #232c36; --ink: #e3e9ef; --muted: #9aa7b3;
   --line: #34404c; --accent: #8ea6ff; --accent-ink: #10162a; --accent-soft: #2a3557;
-  --ok: #63c795; --warn: #e8b24a; --err: #ff8a80; --err-soft: #3a2424; color-scheme: dark;
-    --tag-red: #ff8a80; --tag-orange: #ffb74d; --tag-yellow: #ffe066; --tag-green: #81c784;
-    --tag-teal: #4dd0c4; --tag-blue: #82b1ff; --tag-purple: #c39bff; --tag-pink: #f48fb1;
+  --ok: #63c795; --warn: #e8b24a; --err: #ff8a80; --err-soft: #3a2424;
+}
+/* Pizarra: grafito con menta */
+:root[data-theme='pizarra'] {
+  --bg: #14181c; --pane: #1b2026; --paper: #222830; --ink: #e6ebef; --muted: #9ca8b3;
+  --line: #333b45; --accent: #5fd3a8; --accent-ink: #0b1f17; --accent-soft: #1f3b33;
+  --ok: #6fd39a; --warn: #e7b54d; --err: #ff8f85; --err-soft: #3a2526;
+}
+/* Papel: hemeroteca, serif para leer, tinta burdeos */
+:root[data-theme='papel'] {
+  --font: 'Instrument Sans Variable', system-ui, sans-serif;
+  --read-font: 'Newsreader Variable', Georgia, serif; --read-weight: 400;
+  --bg: #e9e1d3; --pane: #f3ede2; --paper: #fbf8f2; --ink: #2a2118; --muted: #6b5d4f;
+  --line: #d8ccb8; --accent: #8c2f39; --accent-ink: #ffffff; --accent-soft: #f1dfdc;
+  --ok: #2f6b3a; --warn: #8a5a00; --err: #a3261c; --err-soft: #f6e3df;
+}
+/* Pico: plumaje negro, pico naranja (el de la marca) */
+:root[data-theme='pico'] {
+  --font: 'Bricolage Grotesque Variable', system-ui, sans-serif;
+  --read-font: 'Atkinson Hyperlegible Next Variable', system-ui, sans-serif;
+  --bg: #0e0e10; --pane: #161618; --paper: #1d1d20; --ink: #f1efe9; --muted: #a5a29c;
+  --line: #2f2f34; --accent: #f5a524; --accent-ink: #1a1204; --accent-soft: #3a2c12;
+  --ok: #7fd18b; --warn: #f5c451; --err: #ff8a7a; --err-soft: #35201d;
+}
+/* Niebla: claro, lavanda fría */
+:root[data-theme='niebla'] {
+  --font: 'Figtree Variable', system-ui, sans-serif; --read-weight: 400;
+  --bg: #e4e3ee; --pane: #efeef6; --paper: #ffffff; --ink: #1f1d33; --muted: #5d5a75;
+  --line: #d3d1e3; --accent: #5b3fd1; --accent-ink: #ffffff; --accent-soft: #ebe6fd;
+  --ok: #1f7a4d; --warn: #8f5b00; --err: #b42318; --err-soft: #fdecea;
+}
+/* Fósforo: terminal ámbar, monoespaciada */
+:root[data-theme='fosforo'] {
+  --font: 'IBM Plex Mono', ui-monospace, monospace; --read-weight: 400;
+  --bg: #0a0a08; --pane: #0f0f0c; --paper: #14140f; --ink: #ffcf80; --muted: #c09450;
+  --line: #3a2e18; --accent: #ffb000; --accent-ink: #0a0a08; --accent-soft: #2e2208;
+  --ok: #9be37a; --warn: #ffd36b; --err: #ff7a5c; --err-soft: #2a140c;
+}
+/* Mesa de luz: negatoscopio, hoja de contactos, lápiz graso */
+:root[data-theme='mesa'] {
+  --font: 'Archivo Variable', system-ui, sans-serif; --read-weight: 400;
+  --bg: #e6ecef; --pane: #eef2f4; --paper: #f7f9fa; --ink: #1b2228; --muted: #5b6670;
+  --line: #cdd5da; --accent: #2b3136; --accent-ink: #f7f9fa; --accent-soft: #dbe2e6;
+  --ok: #2e7a58; --warn: #8a6100; --err: #c42b2b; --err-soft: #f8e4e2;
+  --ring: #1f5fbf; /* foco azul del mockup: el acento es gris película y no se vería */
 }
 
 * { box-sizing: border-box; }
@@ -46,11 +107,11 @@ body {
   margin: 0;
   background: var(--bg);
   color: var(--ink);
-  font: 400 15px/1.5 'Atkinson Hyperlegible Next Variable', system-ui, sans-serif;
+  font: 400 15px/1.5 var(--font);
 }
 button, input, select, textarea { font: inherit; color: inherit; }
 .tag-dot { width: 10px; height: 10px; border-radius: 50%; border: 1px solid var(--line); flex: none; }
-:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+:focus-visible { outline: 2px solid var(--ring, var(--accent)); outline-offset: 2px; }
 kbd {
   font: 500 12px/1 inherit;
   border: 1px solid var(--line);

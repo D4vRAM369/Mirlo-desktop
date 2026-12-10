@@ -99,6 +99,7 @@
   .article {
     inline-size: min(100%, 66ch);
     color: var(--ink);
+    font-family: var(--read-font);
     font-weight: var(--read-weight);
     font-size: 19px;
     line-height: 1.65;
