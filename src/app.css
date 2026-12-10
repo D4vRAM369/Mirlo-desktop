@@ -83,7 +83,7 @@
   --font: 'Figtree Variable', system-ui, sans-serif; --read-weight: 400;
   --bg: #e4e3ee; --pane: #efeef6; --paper: #ffffff; --ink: #1f1d33; --muted: #5d5a75;
   --line: #d3d1e3; --accent: #5b3fd1; --accent-ink: #ffffff; --accent-soft: #ebe6fd;
-  --ok: #1f7a4d; --warn: #8f5b00; --err: #b42318; --err-soft: #fdecea;
+  --ok: #1b6d44; --warn: #8f5b00; --err: #b42318; --err-soft: #fdecea;
 }
 /* Fósforo: terminal ámbar, monoespaciada */
 :root[data-theme='fosforo'] {
@@ -97,7 +97,7 @@
   --font: 'Archivo Variable', system-ui, sans-serif; --read-weight: 400;
   --bg: #e6ecef; --pane: #eef2f4; --paper: #f7f9fa; --ink: #1b2228; --muted: #5b6670;
   --line: #cdd5da; --accent: #2b3136; --accent-ink: #f7f9fa; --accent-soft: #dbe2e6;
-  --ok: #2e7a58; --warn: #8a6100; --err: #c42b2b; --err-soft: #f8e4e2;
+  --ok: #286b4d; --warn: #8a6100; --err: #c42b2b; --err-soft: #f8e4e2;
   --ring: #1f5fbf; /* foco azul del mockup: el acento es gris película y no se vería */
 }
 
