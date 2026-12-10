@@ -66,11 +66,6 @@
     }
   }
   let theme = $state(readTheme())
-  // vista: forma de la lista (Bandeja = filas, Mesa de luz = hoja de contactos). Independiente del tema.
-  let view = $state<'bandeja' | 'mesa'>((() => { try { return localStorage.getItem('view') === 'mesa' ? 'mesa' : 'bandeja' } catch { return 'bandeja' } })())
-  $effect(() => {
-    try { localStorage.setItem('view', view) } catch {}
-  })
   $effect(() => {
     if (theme) document.documentElement.dataset.theme = theme
     else delete document.documentElement.dataset.theme
@@ -403,10 +398,6 @@
     <button type="button" class="btn" onclick={() => phone?.show()}>{t('phone.menu')}</button>
     <TranslateAll onmessage={(m) => (message = m)} ondone={() => translationsVersion++} />
     <Backup onmessage={(m) => (message = m)} ondone={reload} />
-    <select class="btn" bind:value={view} aria-label={t('view.label')} title={t('view.label')}>
-      <option value="bandeja">{t('view.bandeja')}</option>
-      <option value="mesa">{t('view.mesa')}</option>
-    </select>
     <select class="btn" bind:value={theme} aria-label={t('theme.label')} title={t('theme.label')}>
       <option value="">{t('theme.system')}</option>
       {#each THEMES as id (id)}<option value={id}>{themeName[id]()}</option>{/each}
@@ -418,7 +409,7 @@
   <Integration bind:this={integration} bind:connected={xConnected} onmessage={(m) => (message = m)} />
   </div>
 
-  <div class="panes" class:mesa={view === 'mesa'}>
+  <div class="panes">
     <nav class="side" aria-label={t('side.label')}>
       <button aria-pressed={!filter.status && !filter.kind && !filter.handle && !filter.favorite && filter.collection_id == null && filter.tag_id == null} onclick={() => setFilter({})}>
         {t('side.all')} <span>{total}</span>
@@ -524,38 +515,7 @@
         <div class="queue" role="status">{queueLabel(url)}<div class="bar"><i></i></div></div>
       {/each}
       <div role="listbox" aria-label={t('list.items_label')}>
-        {#each posts as p, i (p.id)}
-          {#if view === 'mesa'}
-          <!-- tira de negativos: número de fotograma, un fotograma por medio, marca de lápiz si no está completo -->
-          <div
-            bind:this={rows[p.id]}
-            class="strip"
-            role="option"
-            tabindex={p.id === selectedId || (!selectedId && p === posts[0]) ? 0 : -1}
-            aria-selected={p.id === selectedId}
-            onclick={() => selectPost(p.id)}
-            onkeydown={(e) => e.key === 'Enter' && selectPost(p.id)}
-          >
-            <!-- ponytail: número = posición en la lista actual, no un contador global de la bóveda -->
-            <span class="num" aria-hidden="true">{posts.length - i}</span>
-            <div class="frames">
-              {#each p.media_kinds as k}<span class="frame">{k === 'video' ? '▶ ' : ''}{t(`media.${k}`)}</span>{/each}
-              {#if p.has_attachments}<span class="frame">{t('media.document')}</span>{/if}
-              {#if !p.media_kinds.length && !p.has_attachments}<span class="frame text">{p.text || errorParts(p.error).text}</span>{/if}
-            </div>
-            <div class="caption">
-              <b>{p.handle ? `@${p.handle}` : t('list.post_id', { id: p.id })}</b>
-              <span class="t">{p.text || errorParts(p.error).text}</span>
-              {#if p.favorite}<span aria-label={t('org.favorite')}>★</span>{/if}
-            </div>
-            {#if p.status !== 'ok'}
-              <svg class="mark {p.status}" viewBox="0 0 64 40" aria-hidden="true">
-                {#if p.status === 'error'}<path d="M6 6 L58 34 M58 6 L8 35" />{:else}<path d="M6 20 C 8 4, 56 2, 58 18 C 60 36, 10 40, 8 22" />{/if}
-              </svg>
-              <span class="mark-label {p.status}">{status(p.status)}</span>
-            {/if}
-          </div>
-          {:else}
+        {#each posts as p (p.id)}
           <div
             bind:this={rows[p.id]}
             class="row"
@@ -569,7 +529,6 @@
             <p>{p.text || errorParts(p.error).text}</p>
             <div class="meta">{#if p.favorite}<span class="fav" aria-label={t('org.favorite')}>★</span>{/if}<span>{mediaLabel(p)}</span><span class="st {p.status}">{status(p.status)}</span></div>
           </div>
-          {/if}
         {:else}
           <p class="empty">
             {#if filter.collection_id != null && !filter.q}
@@ -680,32 +639,6 @@
   .field input { flex: 1; border: 0; outline: none; background: transparent; min-width: 0; }
 
   .panes { display: grid; grid-template-columns: 220px 400px minmax(0, 1fr); min-height: 0; }
-  /* Mesa de luz: la lista es la hoja de contactos y se lleva el centro; el lector hace de lupa a la derecha.
-     La película es siempre oscura, en cualquier tema: sus colores son fijos (los del mockup). */
-  .panes.mesa { grid-template-columns: 210px minmax(0, 1fr) minmax(380px, 38%); }
-  .panes.mesa .list { background: var(--bg); }
-  .panes.mesa [role='listbox'] { padding: 14px 18px 32px; }
-  .strip { position: relative; display: grid; grid-template-columns: 46px minmax(0, 1fr); margin-bottom: 14px; border-radius: 2px; background: #2b3136; color: #e9eef1; cursor: pointer; }
-  .strip:hover .frames { filter: brightness(1.08); }
-  .strip[aria-selected='true'] { box-shadow: 0 0 0 3px var(--ring, var(--accent)); }
-  .strip .num {
-    grid-row: span 2; writing-mode: vertical-rl; transform: rotate(180deg); display: flex; align-items: center; justify-content: center;
-    font-weight: 700; font-size: 20px; color: #f0c64a; font-variant-numeric: tabular-nums;
-    /* perforaciones de la película */
-    background: radial-gradient(circle, var(--bg) 3px, transparent 3.5px) 7px 0 / 46px 16px repeat-y;
-  }
-  .strip .frames { display: flex; gap: 6px; padding: 10px 84px 0 10px; overflow-x: auto; }
-  .strip .frame { flex: none; width: 120px; aspect-ratio: 4 / 3; display: grid; place-items: center; border-radius: 2px; background: #3a4248; font-size: 13px; font-weight: 600; }
-  .strip .frame.text { width: 220px; aspect-ratio: auto; height: 90px; place-items: start; padding: 8px 10px; background: #eef2f4; color: #1b2228; font-weight: 400; line-height: 1.35; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 4; line-clamp: 4; -webkit-box-orient: vertical; overflow-wrap: anywhere; }
-  .strip .caption { display: flex; gap: 12px; align-items: baseline; min-width: 0; padding: 8px 12px 10px; font-size: 13px; }
-  .strip .caption .t { flex: 1; min-width: 0; color: #b9c3ca; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  /* marca de lápiz graso: ✕ roja = error, círculo amarillo = parcial; la palabra va siempre al lado */
-  .strip .mark { position: absolute; right: 12px; top: 10px; width: 60px; height: 38px; fill: none; stroke-linecap: round; stroke-width: 4; pointer-events: none; }
-  .strip .mark.error { stroke: #f06060; }
-  .strip .mark.partial { stroke: #f0b840; stroke-width: 3.5; }
-  .strip .mark-label { position: absolute; right: 10px; top: 50px; font-size: 12px; font-weight: 700; transform: rotate(-4deg); }
-  .strip .mark-label.error { color: #f06060; }
-  .strip .mark-label.partial { color: #f0b840; }
   .side, .list { border-right: 1px solid var(--line); overflow-y: auto; }
 
   .side { background: var(--pane); padding: 12px 8px; }
@@ -782,5 +715,4 @@
   .msg { margin-left: auto; color: var(--ink); }
 
   @media (max-width: 1100px) { .panes { grid-template-columns: 180px 320px minmax(0, 1fr); } .read { padding: 18px 20px 32px; } }
-  @media (max-width: 1100px) { .panes.mesa { grid-template-columns: 180px minmax(0, 1fr) 340px; } .strip .frame { width: 96px; } }
 </style>
