@@ -18,7 +18,9 @@ You can also [send it from X's Share menu](#send-from-x), without switching wind
 
 No account, no cloud, no telemetry.
 
-> The interface is available in English and Spanish. Mirlo follows your system language the first time; switch it anytime with the button next to the theme toggle.
+> The interface is available in English and Spanish. Mirlo follows your system language the first time; switch it anytime with the button next to the theme selector.
+>
+> Choose from eight themes: Bandeja (light or dark, following your system by default), Pizarra, Papel, Pico, Niebla, Fósforo and Mesa de luz.
 
 ## How to use it
 

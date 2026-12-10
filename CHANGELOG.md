@@ -2,6 +2,22 @@
 
 Formato: [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) · Versiones: [SemVer](https://semver.org/lang/es/).
 
+## [0.7.0] — 2026-12-10
+
+Ocho temas para elegir. · *Eight themes to choose from.*
+
+### Español
+
+- El botón de tema claro/oscuro pasa a ser un selector con ocho temas: Bandeja (claro u oscuro; por defecto sigue al sistema), Pizarra, Papel, Pico, Niebla, Fósforo y Mesa de luz.
+- Cada tema tiene sus colores y sus fuentes. Papel usa una serif para leer los posts y Fósforo una monoespaciada. Todas las fuentes van dentro de Mirlo: la app no se conecta a ningún sitio para cargarlas.
+- Si ya habías elegido claro u oscuro, Mirlo lo mantiene.
+
+### English
+
+- The light/dark theme button is now a selector with eight themes: Bandeja (light or dark; follows your system by default), Pizarra, Papel, Pico, Niebla, Fósforo and Mesa de luz.
+- Each theme has its own colors and fonts. Papel uses a serif for reading posts and Fósforo a monospace font. All fonts ship inside Mirlo: the app never connects anywhere to load them.
+- If you had already picked light or dark, Mirlo keeps it.
+
 ## [0.6.0] — 2026-12-09
 
 Guarda y lee Artículos de X con formato. · *Save and read formatted X Articles.*

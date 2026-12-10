@@ -18,7 +18,9 @@ También puedes [enviarlo desde el menú Compartir de X](#enviar-desde-x), sin c
 
 Sin cuenta, sin nube y sin telemetría.
 
-> La interfaz está en español y en inglés. La primera vez Mirlo usa el idioma del sistema; puedes cambiarlo cuando quieras con el botón que hay junto al del tema.
+> La interfaz está en español y en inglés. La primera vez Mirlo usa el idioma del sistema; puedes cambiarlo cuando quieras con el botón que hay junto al selector de tema.
+>
+> Hay ocho temas: Bandeja (claro u oscuro; por defecto sigue al sistema), Pizarra, Papel, Pico, Niebla, Fósforo y Mesa de luz.
 
 ## Cómo se usa
 
