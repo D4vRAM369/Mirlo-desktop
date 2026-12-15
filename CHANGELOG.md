@@ -2,6 +2,18 @@
 
 Formato: [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) · Versiones: [SemVer](https://semver.org/lang/es/).
 
+## [0.7.1] — 2026-12-15
+
+Actualiza yt-dlp. · *Updates yt-dlp.*
+
+### Español
+
+- yt-dlp actualizado a 2026.12.12.
+
+### English
+
+- yt-dlp updated to 2026.12.12.
+
 ## [0.7.0] — 2026-12-10
 
 Ocho temas para elegir. · *Eight themes to choose from.*
