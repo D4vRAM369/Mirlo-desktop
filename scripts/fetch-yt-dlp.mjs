@@ -14,7 +14,7 @@ import { chmodSync, existsSync, mkdirSync, readFileSync, renameSync, writeFileSy
 import { verifySums, SIGNING_FINGERPRINT } from './yt-dlp-signature.mjs'
 
 // Sube la versión aquí cuando X cambie algo y yt-dlp publique el arreglo.
-const VERSION = '2026.12.06'
+const VERSION = '2026.12.12'
 
 const triple = execFileSync('rustc', ['-vV'], { encoding: 'utf8' }).match(/^host: (.+)$/m)[1]
 const windows = triple.includes('windows')
