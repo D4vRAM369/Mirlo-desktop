@@ -2,6 +2,22 @@
 
 Formato: [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) · Versiones: [SemVer](https://semver.org/lang/es/).
 
+## [Sin publicar]
+
+Los posts vuelven a guardarse completos. · *Posts are saved in full again.*
+
+### Español
+
+- X cerró el 18 de diciembre la vía que usaba Mirlo para leer los posts, y desde entonces se guardaban como parciales (sin fotos, o solo con el texto). Mirlo los pide ahora a X por la misma vía que usa su web sin iniciar sesión: vuelven el texto, el autor, la fecha, las fotos, los vídeos y las citas.
+- Los posts largos llegan enteros directamente desde X, sin pasar por FxTwitter.
+- Para recuperar una copia parcial, pulsa **Reintentar**.
+
+### English
+
+- On December 18 X shut down the route Mirlo used to read posts, and since then they were saved as partial (no photos, or text only). Mirlo now asks X the same way its website does when you are signed out: text, author, date, photos, videos and quotes are back.
+- Long posts now arrive whole straight from X, without going through FxTwitter.
+- To recover a partial copy, press **Retry**.
+
 ## [0.7.1] — 2026-12-15
 
 Actualiza yt-dlp. · *Updates yt-dlp.*

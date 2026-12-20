@@ -82,6 +82,77 @@ pub fn parse_syndication(json: &str) -> Result<(Post, bool), ParseError> {
     Ok((raw.into_post(), has_article))
 }
 
+/// Respuesta de `TweetResultByRestId` (API GraphQL de la web de X, como invitado) → JSON con la forma de
+/// syndication, para que `parse_syndication` y el post.json guardado no cambien. Syndication
+/// (`cdn.syndication.twimg.com`) responde 403 a todo desde el 18-12-2026.
+/// El tuit largo (`note_tweet`) trae aquí el texto entero: ya no sale recortado.
+pub fn graphql_to_syndication(json: &str) -> Result<String, ParseError> {
+    let value: serde_json::Value = serde_json::from_str(json).map_err(|e| ParseError::Malformed(e.to_string()))?;
+    Ok(syndication_shape(value.pointer("/data/tweetResult/result")).to_string())
+}
+
+fn syndication_shape(result: Option<&serde_json::Value>) -> serde_json::Value {
+    use serde_json::json;
+    let Some(mut tweet) = result else { return json!({}) };
+    if tweet["__typename"] == "TweetWithVisibilityResults" {
+        tweet = &tweet["tweet"];
+    }
+    if tweet["__typename"] == "TweetTombstone" {
+        return json!({"__typename": "TweetTombstone"});
+    }
+    let legacy = &tweet["legacy"];
+    let id = legacy["id_str"].as_str().or(tweet["rest_id"].as_str());
+    let (true, Some(id)) = (tweet["__typename"] == "Tweet", id) else { return json!({}) };
+    let user = &tweet["core"]["user_results"]["result"];
+    // X está pasando nombre, usuario y avatar de `legacy` a `core`/`avatar`: se miran los dos sitios.
+    let pick = |paths: [&str; 2]| paths.iter().find_map(|p| user.pointer(p)?.as_str().filter(|s| !s.is_empty()));
+    let mut out = json!({
+        "__typename": "Tweet",
+        "id_str": id,
+        "user": {
+            "screen_name": pick(["/core/screen_name", "/legacy/screen_name"]).unwrap_or_default(),
+            "name": pick(["/core/name", "/legacy/name"]).unwrap_or_default(),
+            "profile_image_url_https": pick(["/avatar/image_url", "/legacy/profile_image_url_https"]),
+        },
+        "created_at": legacy["created_at"].as_str().and_then(iso_from_x_date),
+        "in_reply_to_status_id_str": legacy["in_reply_to_status_id_str"],
+        "mediaDetails": legacy.pointer("/extended_entities/media").cloned().unwrap_or(json!([])),
+    });
+    match tweet.pointer("/note_tweet/note_tweet_results/result").filter(|n| n["text"].is_string()) {
+        Some(note) => {
+            out["text"] = note["text"].clone();
+            out["entities"] = json!({
+                "urls": note.pointer("/entity_set/urls").cloned().unwrap_or(json!([])),
+                "media": legacy.pointer("/entities/media").cloned().unwrap_or(json!([])),
+            });
+        }
+        None => {
+            out["text"] = legacy["full_text"].clone();
+            out["display_text_range"] = legacy["display_text_range"].clone();
+            out["entities"] = legacy["entities"].clone();
+        }
+    }
+    let quoted = syndication_shape(tweet.pointer("/quoted_status_result/result"));
+    if quoted.get("id_str").is_some() {
+        out["quoted_tweet"] = quoted;
+    }
+    if let Some(article) = tweet.pointer("/article/article_results/result") {
+        out["article"] = article.clone();
+    }
+    // `null` en vez de ausente rompería los Option de RawTweet con arrays: fuera los nulos.
+    out.as_object_mut().unwrap().retain(|_, v| !v.is_null());
+    out
+}
+
+/// «Sat Sep 20 21:32:31 +0000 2025» → «2025-09-20T21:32:31.000Z» (el formato de syndication). X da siempre UTC.
+fn iso_from_x_date(s: &str) -> Option<String> {
+    const MONTHS: [&str; 12] = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+    let [_, month, day, time, "+0000", year] = s.split_whitespace().collect::<Vec<_>>()[..] else { return None };
+    let month = MONTHS.iter().position(|m| *m == month)? + 1;
+    let day: u32 = day.parse().ok()?;
+    Some(format!("{year}-{month:02}-{day:02}T{time}.000Z"))
+}
+
 /// Respaldo 1: salida de `yt-dlp --dump-json` (solo existe si el post tiene vídeo).
 pub fn parse_ytdlp(json: &str) -> Result<Post, ParseError> {
     let raw: RawYtDlp = serde_json::from_str(json).map_err(|e| ParseError::Malformed(e.to_string()))?;
@@ -119,25 +190,6 @@ pub fn parse_ytdlp(json: &str) -> Result<Post, ParseError> {
         in_reply_to: None,
         quoted: None,
     })
-}
-
-/// Texto completo de un post largo vía FxTwitter (tercero). Solo se usa para eso:
-/// medios, autor y fecha siguen saliendo de X. Comprueba que el ID coincide.
-pub fn parse_fxtwitter_text(json: &str, id: &str) -> Result<String, ParseError> {
-    #[derive(Deserialize)]
-    struct Fx {
-        tweet: FxTweet,
-    }
-    #[derive(Deserialize)]
-    struct FxTweet {
-        id: String,
-        text: String,
-    }
-    let fx: Fx = serde_json::from_str(json).map_err(|e| ParseError::Malformed(e.to_string()))?;
-    if fx.tweet.id != id || fx.tweet.text.trim().is_empty() {
-        return Err(ParseError::Empty);
-    }
-    Ok(fx.tweet.text.trim().to_string())
 }
 
 /// Respaldo 2: oEmbed. Solo trae texto y autor; los enlaces siguen como t.co.
@@ -540,17 +592,40 @@ mod tests {
         assert!(!p.text.contains("&mdash;") && !p.text.contains("May 4, 2026"), "la firma no es texto del post");
     }
 
+    fn graphql(name: &str) -> (Post, bool) {
+        let mapped = graphql_to_syndication(&raw(&format!("graphql/{name}"))).unwrap();
+        parse_syndication(&mapped).unwrap_or_else(|e| panic!("{name}: {e:?}"))
+    }
+
     #[test]
-    fn fxtwitter_gives_full_text_of_long_post() {
-        let short = fixture("video");
-        let full = parse_fxtwitter_text(&raw("fxtwitter_long"), "1969515038512926823").unwrap();
-        assert!(full.starts_with(&short.text[..200]), "mismo post: {full:?}");
-        assert!(full.len() > short.text.len() + 200);
-        assert!(full.ends_with("Demo: http://shell.turso.tech"), "enlaces ya expandidos: {full:?}");
-        assert!(!full.contains("t.co/"));
-        // otro post o respuesta HTML (post inexistente): no se acepta
-        assert!(parse_fxtwitter_text(&raw("fxtwitter_long"), "20").is_err());
-        assert!(parse_fxtwitter_text("<!DOCTYPE html>", "20").is_err());
+    fn graphql_gives_the_same_post_as_syndication() {
+        // Los mismos posts de los fixtures de syndication, pedidos por GraphQL el 2026-12-20
+        for name in ALL {
+            let (mut got, has_article) = graphql(name);
+            let want = fixture(name);
+            assert!(!has_article && !got.text_truncated, "{name}");
+            if want.text_truncated {
+                // tuit largo: syndication lo cortaba, GraphQL lo trae entero
+                assert!(got.text.starts_with(&want.text) && got.text.len() > want.text.len(), "{name}: {:?}", got.text);
+                assert!(!got.text.contains("t.co/"), "{name}: {:?}", got.text);
+                (got.text, got.text_truncated, got.links) = (want.text.clone(), true, want.links.clone());
+            }
+            // GraphQL añade `?tag=21` a los MP4 de vídeo; el archivo es el mismo
+            let untag = |u: &mut String| if let Some(i) = u.find("?tag=") { u.truncate(i) };
+            for m in got.media.iter_mut().filter(|m| m.kind != MediaKind::Photo) {
+                untag(&mut m.url);
+                m.smaller.iter_mut().for_each(untag);
+            }
+            assert_eq!(got, want, "{name}");
+        }
+        assert!(graphql("video").0.text.ends_with("Demo: http://shell.turso.tech"));
+    }
+
+    #[test]
+    fn graphql_missing_post_is_empty() {
+        let mapped = graphql_to_syndication(&raw("graphql/missing")).unwrap();
+        assert_eq!(parse_syndication(&mapped).unwrap_err(), ParseError::Empty);
+        assert!(graphql_to_syndication("<!DOCTYPE html>").is_err());
     }
 
     #[test]

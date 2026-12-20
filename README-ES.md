@@ -113,9 +113,9 @@ Las carpetas son la copia de verdad: puedes copiarlas o leerlas sin Mirlo.
 
 Mirlo solo hace estas peticiones, y solo cuando guardas o reintentas un post (o pulsas **Traducir**):
 
-- **X** (`cdn.syndication.twimg.com`, `publish.x.com`, `pbs.twimg.com`, `video.twimg.com`): el post y sus archivos.
+- **X** (`api.x.com`, `publish.x.com`, `pbs.twimg.com`, `video.twimg.com`): el post y sus archivos. Mirlo pide a X un token de invitado, el mismo que usa la web de X sin iniciar sesión; no es tu cuenta.
 - **yt-dlp** (incluido en la app): pide el post a X cuando la vía anterior falla.
-- **FxTwitter** (`api.fxtwitter.com`): **solo** para posts de más de 280 caracteres, porque X los entrega cortados. Recibe el número del post.
+- **FxTwitter** (`api.fxtwitter.com`): **solo** para los Artículos de X, cuyo texto completo X no da sin iniciar sesión. Recibe el número del post.
 - **Los sitios enlazados en el post**: Mirlo mira si el enlace es un documento (por su `Content-Type`) y, si lo es y pesa menos de 50 MB, lo descarga. Nunca toca direcciones de tu red local.
 - **Google Traductor** (`clients5.google.com`): **solo** cuando pulsas **Traducir** en un post o lanzas **Traducir todos**. Recibe el texto del post y su cita. La traducción se guarda en `mirlo.db`, así que nunca se envía dos veces.
 
@@ -131,7 +131,6 @@ La tipografía va dentro de la app: abrir Mirlo no llama a nadie.
 - «Enviar a Mirlo» depende de la página de X y puede dejar de salir cuando X la cambie. Se ha probado en Linux con X sin iniciar sesión: de principio a fin en Firefox con Violentmonkey; en Chromium, la pantalla de instalación de Tampermonkey y la comprobación cargando el script a mano. Faltan por probar la sesión iniciada, Tampermonkey con su permiso activado, Windows y macOS.
 - Con la AppImage en una ruta con espacios, algunos escritorios sin GNOME ni KDE no abren los enlaces `mirlo://`: muévela a una ruta sin espacios.
 - La comprobación necesita Mirlo abierto: si lo cerraste, pulsa **Comprobar** otra vez.
-- Si FxTwitter no responde, un post largo queda como parcial (texto cortado por X).
 
 ## Desarrollo
 

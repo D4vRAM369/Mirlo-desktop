@@ -1,4 +1,4 @@
-//! Cadena de fuentes: syndication → yt-dlp → oEmbed.
+//! Cadena de fuentes: API GraphQL de X (invitado) → FxTwitter (artículos) → yt-dlp → oEmbed.
 //! Cada una devuelve JSON que interpreta `parser`; aquí solo hay red y procesos.
 
 use crate::article::parse_fxtwitter_article;
@@ -31,33 +31,23 @@ pub async fn extract(id: &str) -> Result<Extracted, String> {
         .map_err(|e| fail_with("internal", e))?;
     let mut tried = Vec::new();
 
-    match get(&client, &syndication_url(id)).await {
+    match graphql(&client, id).await {
         Ok(raw) => match parser::parse_syndication(&raw) {
             Ok((_, true)) => {
                 return extract_article(&client, id).await
                     .and_then(|article| article.ok_or_else(|| "missing article body".to_string()))
                     .map_err(|e| fail_with("article_unavailable", e));
             }
-            Ok((mut post, false)) => {
-                let mut source = "syndication";
-                // X corta los posts largos a ~280: FxTwitter da el texto completo (solo el texto)
-                if post.text_truncated {
-                    let fx = format!("https://api.fxtwitter.com/status/{id}");
-                    if let Ok(text) = get(&client, &fx).await.and_then(|j| parser::parse_fxtwitter_text(&j, id).map_err(|e| describe(&e))) {
-                        post.text = text;
-                        post.text_truncated = false;
-                        source = "syndication+fxtwitter";
-                    }
-                }
+            Ok((post, false)) => {
                 let partial = post.text_truncated;
-                return Ok(Extracted { post, source, partial, raw_json: raw });
+                return Ok(Extracted { post, source: "graphql", partial, raw_json: raw });
             }
-            Err(e) => tried.push(format!("syndication: {}", describe(&e))),
+            Err(e) => tried.push(format!("graphql: {}", describe(&e))),
         },
-        Err(e) => tried.push(format!("syndication: {e}")),
+        Err(e) => tried.push(format!("graphql: {e}")),
     }
 
-    // Syndication puede faltar aunque FxTwitter tenga el artículo completo.
+    // GraphQL puede fallar aunque FxTwitter tenga el artículo completo.
     if let Ok(Some(article)) = extract_article(&client, id).await {
         return Ok(article);
     }
@@ -80,8 +70,8 @@ pub async fn extract(id: &str) -> Result<Extracted, String> {
         Err(e) => tried.push(format!("oEmbed: {e}")),
     }
 
-    // syndication y oEmbed sin red a la vez: el problema es la conexión, no el post
-    let offline = tried.iter().filter(|t| t.starts_with("syndication: network") || t.starts_with("oEmbed: network")).count() == 2;
+    // GraphQL y oEmbed sin red a la vez: el problema es la conexión, no el post
+    let offline = tried.iter().filter(|t| t.starts_with("graphql: network") || t.starts_with("oEmbed: network")).count() == 2;
     Err(fail_with(if offline { "offline" } else { "post_unavailable" }, tried.join(" · ")))
 }
 
@@ -91,30 +81,38 @@ async fn extract_article(client: &reqwest::Client, id: &str) -> Result<Option<Ex
     Ok(article.map(|(post, partial, _)| Extracted { post, source: ARTICLE_SOURCE, partial, raw_json: raw }))
 }
 
-/// Token del embed oficial: (id / 1e15) · π en base 36 sin ceros ni punto.
-/// ponytail: aproximación de Number.toString(36) de JS; hoy X acepta cualquier token no vacío
-/// (probado el 2026-10-28). Si empieza a validarlo, comparar con la salida de node y ajustar.
-fn syndication_token(id: &str) -> String {
-    const DIGITS: &[u8] = b"0123456789abcdefghijklmnopqrstuvwxyz";
-    let x = id.parse::<f64>().unwrap_or(0.0) / 1e15 * std::f64::consts::PI;
-    let (mut int, mut frac) = (x.trunc() as u64, x.fract());
-    let mut s = Vec::new();
-    while int > 0 {
-        s.insert(0, DIGITS[(int % 36) as usize]);
-        int /= 36;
+/// Post por la API de la propia web de X como invitado (sin cuenta): token de invitado y consulta
+/// `TweetResultByRestId`. Devuelve el JSON ya con la forma de syndication (ver `parser::graphql_to_syndication`).
+/// Mismo arreglo que FeedVault 2.0.2. Cualquier fallo (403, 429, id retirado) → siguiente fuente.
+async fn graphql(client: &reqwest::Client, id: &str) -> Result<String, String> {
+    // ponytail: un token de invitado por post (2 peticiones); guardarlo unas horas si X limita activate.json.
+    let res = client.post(format!("{X_API}/1.1/guest/activate.json")).bearer_auth(WEB_BEARER).send().await
+        .map_err(|e| fail_with("network", e))?;
+    if !res.status().is_success() {
+        return Err(fail_with("http", res.status()));
     }
-    for _ in 0..20 {
-        frac *= 36.0;
-        s.push(DIGITS[frac.trunc() as usize]);
-        frac = frac.fract();
+    let guest: serde_json::Value = res.json().await.map_err(|e| fail_with("network", e))?;
+    let guest = guest["guest_token"].as_str().ok_or("no guest token")?;
+    let variables = format!(r#"{{"tweetId":"{id}","withCommunity":false,"includePromotedContent":false,"withVoice":false}}"#);
+    let res = client.get(format!("{X_API}/graphql/{QUERY_ID}/TweetResultByRestId"))
+        .query(&[("variables", variables.as_str()), ("features", FEATURES)])
+        .bearer_auth(WEB_BEARER)
+        .header("x-guest-token", guest)
+        .send().await
+        .map_err(|e| fail_with("network", e))?;
+    if !res.status().is_success() {
+        return Err(fail_with("http", res.status()));
     }
-    let token: String = s.into_iter().map(char::from).filter(|&c| c != '0').collect();
-    if token.is_empty() { "a".into() } else { token }
+    let raw = res.text().await.map_err(|e| fail_with("network", e))?;
+    parser::graphql_to_syndication(&raw).map_err(|e| describe(&e))
 }
 
-fn syndication_url(id: &str) -> String {
-    format!("https://cdn.syndication.twimg.com/tweet-result?id={id}&token={}&lang=es", syndication_token(id))
-}
+const X_API: &str = "https://api.x.com";
+/// Token público que la web de X lleva en su JavaScript (lo usan yt-dlp y gallery-dl); no es una cuenta.
+const WEB_BEARER: &str = "AAAAAAAAAAAAAAAAAAAAANRILgAAAAAAnNwIzUejRCOuH5E6I8xnZz4puTs%3D1Zv7ttfk8LF81IUq16cHjhLTvJu4FA33AGWWjCpTnA";
+/// Id de la consulta: si X lo retira responde 4xx y se pasa a la siguiente fuente. El nuevo está en el JS de x.com.
+const QUERY_ID: &str = "Xl5pC_lBk_gcO2ItU39DQw";
+const FEATURES: &str = r#"{"longform_notetweets_consumption_enabled":true,"articles_preview_enabled":true,"responsive_web_twitter_article_tweet_consumption_enabled":true}"#;
 
 async fn get(client: &reqwest::Client, url: &str) -> Result<String, String> {
     let res = client.get(url).send().await.map_err(|e| fail_with("network", e))?;
@@ -176,19 +174,12 @@ fn encode(s: &str) -> String {
 mod tests {
     use super::*;
 
-    #[test]
-    fn token_is_never_empty() {
-        for id in ["20", "1585341984679469056", "2051361508181856362"] {
-            assert!(!syndication_token(id).is_empty());
-        }
-    }
-
     /// Prueba contra X de verdad: `cargo test -- --ignored`
     #[test]
     #[ignore]
     fn live_chain_reads_first_tweet() {
         let got = tauri::async_runtime::block_on(extract("20")).unwrap();
-        assert_eq!(got.source, "syndication");
+        assert_eq!(got.source, "graphql");
         assert_eq!(got.post.text, "just setting up my twttr");
     }
 
@@ -196,7 +187,7 @@ mod tests {
     #[ignore]
     fn live_long_post_gets_full_text() {
         let got = tauri::async_runtime::block_on(extract("1969515038512926823")).unwrap();
-        assert_eq!(got.source, "syndication+fxtwitter");
+        assert_eq!(got.source, "graphql");
         assert!(!got.partial);
         assert!(got.post.text.ends_with("shell.turso.tech"), "{}", got.post.text);
     }

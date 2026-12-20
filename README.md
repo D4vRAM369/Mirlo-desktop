@@ -113,9 +113,9 @@ The folders are the real copy: you can copy them or read them without Mirlo.
 
 Mirlo only makes these requests, and only when you save or retry a post (or press **Translate**):
 
-- **X** (`cdn.syndication.twimg.com`, `publish.x.com`, `pbs.twimg.com`, `video.twimg.com`): the post and its files.
+- **X** (`api.x.com`, `publish.x.com`, `pbs.twimg.com`, `video.twimg.com`): the post and its files. Mirlo asks X for a guest token, the same one X's website uses when you are signed out; it is not your account.
 - **yt-dlp** (bundled with the app): asks X for the post when the route above fails.
-- **FxTwitter** (`api.fxtwitter.com`): **only** for posts longer than 280 characters, because X delivers them cut short. It receives the post's number.
+- **FxTwitter** (`api.fxtwitter.com`): **only** for X Articles, whose full text X does not give without signing in. It receives the post's number.
 - **Sites linked in the post**: Mirlo checks whether a link is a document (by its `Content-Type`) and, if it is and weighs less than 50 MB, downloads it. It never touches addresses on your local network.
 - **Google Translate** (`clients5.google.com`): **only** when you press **Translate** on a post or start **Translate all**. It receives the post's text and its quote. The translation is stored in `mirlo.db`, so it is never sent twice.
 
@@ -131,7 +131,6 @@ The font ships inside the app: opening Mirlo contacts no one.
 - "Send to Mirlo" depends on X's page and may disappear when X changes it. It was tested on Linux with X signed out: end to end on Firefox with Violentmonkey; on Chromium, Tampermonkey's install screen and the check with the script loaded by hand. Signed-in X, Tampermonkey with its permission turned on, Windows and macOS are still untested.
 - With the AppImage in a path with spaces, some desktops other than GNOME and KDE do not open `mirlo://` links: move it to a path without spaces.
 - The check needs Mirlo running: if you quit it, click **Check** again.
-- If FxTwitter does not respond, a long post stays partial (text cut short by X).
 
 ## Development
 
