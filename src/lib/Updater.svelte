@@ -16,17 +16,31 @@
   // .deb y .rpm se instalan con dpkg/rpm: el sistema pide la contraseña en su propia ventana (pkexec)
   const linux = navigator.userAgent.includes('Linux')
 
+  // Mirlo vive en la bandeja y casi nunca se reinicia: además de al abrir, vuelve a mirar cada 6 horas.
+  // «Más tarde» significa eso: el aviso vuelve en la siguiente comprobación.
+  const EVERY = 6 * 60 * 60 * 1000
+
+  async function lookForUpdate() {
+    if (dialog.open || progress !== null) return // ya se está mostrando o instalando
+    try {
+      const found = await check()
+      if (found) {
+        update = found
+        dialog.showModal()
+      }
+    } catch {
+      // ponytail: sin red, sin latest.json o en `tauri dev`: se calla y lo vuelve a mirar en la siguiente vuelta
+    }
+  }
+
   onMount(() => {
     // unos segundos después de abrir: que la bóveda cargue primero
-    const timer = setTimeout(async () => {
-      try {
-        update = await check()
-        if (update) dialog.showModal()
-      } catch {
-        // ponytail: sin red, sin latest.json o en `tauri dev`: se calla y lo vuelve a mirar al próximo arranque
-      }
-    }, 4000)
-    return () => clearTimeout(timer)
+    const first = setTimeout(lookForUpdate, 4000)
+    const again = setInterval(lookForUpdate, EVERY)
+    return () => {
+      clearTimeout(first)
+      clearInterval(again)
+    }
   })
 
   async function install() {
