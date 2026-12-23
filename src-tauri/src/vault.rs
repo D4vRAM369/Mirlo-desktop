@@ -126,6 +126,8 @@ pub async fn save(root: &Path, ex: Extracted, max_doc: u64, lang: &str, prefs: &
                 if let Ok(Ok(audio)) = tauri::async_runtime::spawn_blocking(move || shrink::to_audio(&video)).await {
                     got = hash_file(&audio);
                     rel = audio_rel(&rel);
+                    // post.json se escribe al final de save() con la lista nueva: el vídeo ya sobra
+                    let _ = std::fs::remove_file(&dest);
                 }
             }
             files.extend(record(rel, url, got).map(|f| SavedFile { alt: m.alt_text.clone(), ..f }));

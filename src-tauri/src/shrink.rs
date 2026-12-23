@@ -25,12 +25,12 @@ pub fn ffmpeg_available() -> bool {
 }
 
 /// `media/01.mp4` → `media/01.m4a` con la misma pista de audio, sin recodificar (segundos, sin pérdida).
-/// Borra el vídeo solo cuando el audio ya está escrito. Un vídeo sin sonido (GIF) da error y se queda.
+/// **No borra el vídeo**: quien llama lo borra después de apuntar el audio en post.json y en la BD.
+/// Así, si apuntarlo falla, post.json sigue señalando un vídeo que existe. Un vídeo mudo (GIF) da error.
 pub fn to_audio(video: &Path) -> Result<PathBuf, String> {
     let audio = video.with_extension("m4a");
     // "ipod" es el nombre que da ffmpeg al contenedor .m4a; hay que decirlo porque escribe a un .part
     convert(video, &audio, &["-vn", "-c:a", "copy", "-f", "ipod"], &AtomicBool::new(false))?;
-    std::fs::remove_file(video).map_err(|e| fail_with("disk_write", e))?;
     Ok(audio)
 }
 
@@ -118,6 +118,7 @@ pub fn post_to_audio(conn: &Connection, root: &Path, id: &str) -> Result<u32, St
             debug_assert_eq!(audio, dir.join(&rel));
             let (size, sha) = vault::replace_file(&dir, &f.path, &rel)?;
             db::replace_file(conn, id, &f.path, &rel, size, &sha).map_err(db_err)?;
+            let _ = std::fs::remove_file(dir.join(&f.path)); // ya apuntado: el vídeo sobra
             changed += 1;
         }
     }
@@ -173,7 +174,11 @@ pub fn compact(conn: &Connection, root: &Path, opts: &CompactOptions, cancel: &A
             p.to_audio += 1;
             let after = std::fs::metadata(dir.join(&audio_rel)).map(|m| m.len()).unwrap_or(0);
             p.saved_bytes += before.saturating_sub(after);
-            vault::replace_file(&dir, &rel, &audio_rel).and_then(|(size, sha)| db::replace_file(conn, &id, &rel, &audio_rel, size, &sha).map_err(db_err))
+            vault::replace_file(&dir, &rel, &audio_rel)
+                .and_then(|(size, sha)| db::replace_file(conn, &id, &rel, &audio_rel, size, &sha).map_err(db_err))
+                .map(|_| {
+                    let _ = std::fs::remove_file(&video); // ya apuntado: el vídeo sobra
+                })
         } else {
             match recompress(&video, opts.max_side, cancel) {
                 Ok(0) => Ok(()),
@@ -231,7 +236,7 @@ mod tests {
         let video = sample(&dir, "01.mp4", true);
         let audio = to_audio(&video).unwrap();
         assert_eq!(audio, dir.join("01.m4a"));
-        assert!(audio.is_file() && !video.exists(), "queda el audio, se va el vídeo");
+        assert!(audio.is_file() && video.is_file(), "el vídeo se queda hasta que quien llama apunte el audio");
         assert!(!vault::part_path(&audio).exists());
 
         let gif = sample(&dir, "02.mp4", false);
@@ -286,6 +291,7 @@ mod tests {
         assert_eq!(post_to_audio(&conn, &root, "20").unwrap(), 1);
         let f = &vault::load(&dir).unwrap().files[0];
         assert_eq!(f.path, "media/01.m4a");
+        assert!(!dir.join("media/01.mp4").exists(), "apuntado el audio, el vídeo se borra");
         assert_eq!(f.size, std::fs::metadata(dir.join("media/01.m4a")).unwrap().len());
         assert_eq!(std::fs::read_to_string(dir.join("post.md")).unwrap(), "[media/01.m4a](media/01.m4a)");
         let row = &db::get(&conn, "20").unwrap().unwrap().files[0];
@@ -306,7 +312,7 @@ mod tests {
         assert_eq!((p.total, p.done, p.to_audio, p.recompressed), (1, 1, 1, 0));
         assert!(p.saved_bytes > 0 && p.errors.is_empty());
         assert_eq!(seen, [0, 1], "avisa al empezar y tras cada vídeo");
-        assert!(dir.join("media/01.m4a").is_file());
+        assert!(dir.join("media/01.m4a").is_file() && !dir.join("media/01.mp4").exists());
 
         let (root, conn, dir) = post_with_video("compact-video");
         let p = compact(&conn, &root, &CompactOptions { audio_over_s: None, ..opts }, &AtomicBool::new(false), |_| {}).unwrap();

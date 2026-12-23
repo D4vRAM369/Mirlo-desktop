@@ -7,6 +7,7 @@
   import ArticleReader from './lib/ArticleReader.svelte'
   import Backup from './lib/Backup.svelte'
   import Space from './lib/Space.svelte'
+  import { menuBehavior } from './lib/menus'
   import { ask } from '@tauri-apps/plugin-dialog'
   import TranslateAll from './lib/TranslateAll.svelte'
   import Gallery from './lib/Gallery.svelte'
@@ -246,6 +247,7 @@
       })
       .catch((e) => void (message = errorText(e)))
   }
+  onMount(menuBehavior) // un solo menú desplegable abierto; clic fuera o Esc lo cierran
   onMount(() => {
     // primero escuchar y después vaciar: lo que llegue entre medias no se pierde
     const listening = api.onIncoming(drainIncoming)

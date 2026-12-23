@@ -51,7 +51,7 @@
   }
 </script>
 
-<details class="space">
+<details class="space" data-menu>
   <summary class="btn" aria-busy={!!progress}>
     {progress ? t('space.progress', { done: progress.done, total: progress.total, mb: mb(progress.saved_bytes) }) : t('space.menu')}
   </summary>

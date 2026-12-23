@@ -84,7 +84,7 @@
     })
 </script>
 
-<details class="backup" bind:this={menu}>
+<details class="backup" data-menu bind:this={menu}>
   <summary class="btn" aria-busy={busy}>
     {busy && prog ? t(importing ? 'backup.progress_import' : 'backup.progress_export', { pct: percent, eta }) : busy ? t('backup.menu') + '…' : t('backup.menu')}
   </summary>

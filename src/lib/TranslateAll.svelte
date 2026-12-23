@@ -51,7 +51,7 @@
 {#if running}
   <button type="button" class="btn" onclick={() => (stop = true)}>{t('tall.stop', { done, total })}</button>
 {:else}
-  <details class="menu" ontoggle={onToggle}>
+  <details class="menu" data-menu ontoggle={onToggle}>
     <summary class="btn">{t('tall.menu')}</summary>
     <div class="panel">
       {#if pending === null}
