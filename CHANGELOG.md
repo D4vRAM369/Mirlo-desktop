@@ -2,7 +2,7 @@
 
 Formato: [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) · Versiones: [SemVer](https://semver.org/lang/es/).
 
-## [Sin publicar]
+## [0.8.0] — 2026-12-23
 
 Ahorra espacio con los vídeos. · *Save space with videos.*
 
