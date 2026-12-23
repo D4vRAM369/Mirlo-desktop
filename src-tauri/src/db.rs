@@ -285,6 +285,11 @@ pub fn replace_file(conn: &Connection, id: &str, old: &str, new: &str, size: u64
     Ok(())
 }
 
+pub fn mark_deleted(conn: &Connection, id: &str, path: &str) -> rusqlite::Result<()> {
+    conn.execute("UPDATE files SET status = 'deleted', size = 0, sha256 = '' WHERE post_id = ?1 AND path = ?2", params![id, path])?;
+    Ok(())
+}
+
 /// Apunta un intento fallido. Si el post ya estaba guardado, se conserva la copia: solo cambia el mensaje.
 pub fn record_error(conn: &Connection, id: &str, url: &str, error: &str) -> rusqlite::Result<()> {
     conn.execute(

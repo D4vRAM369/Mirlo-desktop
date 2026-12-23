@@ -4,7 +4,22 @@
   import type { FileRow } from './api'
   import { t, tn } from './i18n.svelte'
 
-  let { id, dir, files }: { id: string; dir: string; files: FileRow[] } = $props()
+  let {
+    id,
+    dir,
+    files,
+    deleted = [],
+    ondelete,
+    onrestore,
+  }: {
+    id: string
+    dir: string
+    files: FileRow[]
+    /** vídeos borrados a mano: un recuadro con "Volver a bajar" en su sitio */
+    deleted?: FileRow[]
+    ondelete?: (path: string) => void
+    onrestore?: (path: string) => void
+  } = $props()
 
   // .m4a: un vídeo largo del que se guardó solo el audio
   const isClip = (path: string) => path.endsWith('.mp4') || path.endsWith('.m4a')
@@ -61,6 +76,13 @@
   })
 </script>
 
+{#each deleted as f (f.path)}
+  <div class="clip gone">
+    <span>{t('video.deleted_state')}</span>
+    {#if onrestore}<button type="button" class="btn" onclick={() => onrestore(f.path)}>{t('video.restore')}</button>{/if}
+  </div>
+{/each}
+
 {#each clips as f (f.path)}
   {#if videos[f.path]}
     <!-- X no da subtítulos de sus vídeos: una <track> vacía solo engañaría al lector de pantalla -->
@@ -72,6 +94,9 @@
     {/if}
   {:else}
     <div class="clip loading">{t('gallery.loading_video')}</div>
+  {/if}
+  {#if ondelete}
+    <button type="button" class="btn delete" onclick={() => ondelete(f.path)}>{t(f.path.endsWith('.m4a') ? 'video.delete_audio' : 'video.delete')}</button>
   {/if}
 {/each}
 
@@ -117,6 +142,8 @@
     margin-bottom: 12px;
   }
   .audio { display: block; width: 100%; max-width: 720px; margin-bottom: 12px; }
+  .gone { display: flex; flex-direction: column; gap: 10px; align-items: center; justify-content: center; aspect-ratio: auto; padding: 28px 12px; background: var(--line); color: var(--muted); }
+  .delete { display: block; margin: -4px 0 14px; font-size: 13px; }
   .loading { display: grid; place-items: center; aspect-ratio: 16 / 9; color: #c9d1da; }
   .gallery {
     display: grid;

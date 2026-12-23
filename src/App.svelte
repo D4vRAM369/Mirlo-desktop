@@ -40,6 +40,7 @@
   const status = (s: Status) => t(`status.${s}`)
   const total = $derived(counts.ok + counts.partial + counts.error)
   const media = $derived(detail?.files.filter((f) => f.status === 'ok' && f.path.startsWith('media/')) ?? [])
+  const deleted = $derived(detail?.files.filter((f) => f.status === 'deleted') ?? [])
   const title = $derived(
     filter.favorite ? t('side.favorites')
     : filter.collection_id != null ? (counts.collections.find((c) => c.id === filter.collection_id)?.name ?? '')
@@ -277,6 +278,32 @@
     if (selectedId === id) await loadDetail(id)
   }
 
+  // Borrar un vídeo suelto: avisa antes, porque si X borra el post no se podrá volver a bajar
+  async function deleteVideo(id: string, path: string) {
+    if (!isCurrentPost(id) || !(await ask(t('space.warn_local'), { kind: 'warning' }))) return
+    try {
+      await api.deleteMedia(id, path)
+      message = t('video.deleted')
+    } catch (e) {
+      message = errorText(e)
+    }
+    if (selectedId === id) await loadDetail(id)
+  }
+
+  // Vuelve a bajar solo ese vídeo (el post se relee de X; los demás borrados siguen borrados)
+  async function restoreVideo(id: string, path: string) {
+    if (!isCurrentPost(id)) return
+    message = t('video.restoring')
+    try {
+      await api.retryPost(id, i18n.lang, path)
+      message = t('video.restored')
+    } catch (e) {
+      message = t('msg.retry_failed', { error: errorParts(e).text })
+    }
+    await refresh()
+    if (selectedId === id) await loadDetail(id)
+  }
+
   function openFolder(id: string) {
     if (selectedId === id) api.openFolder(id).catch((e) => (message = errorText(e)))
   }
@@ -378,7 +405,7 @@
     return user && user !== 'i' ? t('list.saving_user', { user }) : t('list.saving')
   }
   const fileState = (f: Detail['files'][number]) =>
-    f.status === 'ok' ? t('read.downloaded') : f.status === 'skipped' ? t('read.skipped', { why: errorText(f.error) }) : `✕ ${errorText(f.error)}`
+    f.status === 'ok' ? t('read.downloaded') : f.status === 'deleted' ? t('video.deleted_state') : f.status === 'skipped' ? t('read.skipped', { why: errorText(f.error) }) : `✕ ${errorText(f.error)}`
 </script>
 
 <svelte:window onkeydown={onKey} />
@@ -597,8 +624,8 @@
           <p class="body">{p.text}</p>
         {/if}
         {#if showTr?.text}{@render translated(showTr.text, showTr)}{/if}
-        {#if !detail.article && media.length && p.dir}
-          <Gallery id={p.id} dir={p.dir} files={media} />
+        {#if !detail.article && (media.length || deleted.length) && p.dir}
+          <Gallery id={p.id} dir={p.dir} files={media} {deleted} ondelete={(path) => deleteVideo(p.id, path)} onrestore={(path) => restoreVideo(p.id, path)} />
         {/if}
         {#if p.quoted_handle}
           <div class="quoted">

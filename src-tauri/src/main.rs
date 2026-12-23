@@ -413,6 +413,24 @@ async fn post_to_audio(app: State<'_, App>, id: String) -> Result<u32, String> {
     blocking(move || shrink::post_to_audio(&db::open(&root.join("mirlo.db")).map_err(db_err)?, &root, &id)).await
 }
 
+/// Borra un vídeo (o su audio) de un post. Se puede volver a bajar con `retry_post` + `restore`.
+#[tauri::command]
+async fn delete_media(app: State<'_, App>, id: String, path: String) -> Result<(), String> {
+    let lock = app.save_lock(&id)?;
+    let _busy = lock.lock().await;
+    let detail = db::get(&*app.db()?, &id).map_err(db_err)?.ok_or_else(|| fail("not_found"))?;
+    // solo vídeos y audios que Mirlo apuntó para ese post: nada de rutas que lleguen del frontend
+    if !(path.ends_with(".mp4") || path.ends_with(".m4a")) || !detail.files.iter().any(|f| f.path == path && f.status == "ok") {
+        return Err(fail("unknown_file"));
+    }
+    let dir = PathBuf::from(detail.post.dir.ok_or_else(|| fail("no_folder"))?);
+    if !dir.starts_with(&app.root) {
+        return Err(fail("outside_vault"));
+    }
+    vault::delete_file(&dir, &path)?;
+    db::mark_deleted(&*app.db()?, &id, &path).map_err(db_err)
+}
+
 static COMPACTING: AtomicBool = AtomicBool::new(false);
 static CANCEL_COMPACT: AtomicBool = AtomicBool::new(false);
 
@@ -704,7 +722,7 @@ fn main() {
         .invoke_handler(tauri::generate_handler![
             save_post, retry_post, take_incoming, show_window, list_posts, get_post, facets, open_folder, open_on_x, open_article_link, read_media,
             set_favorite, set_note, set_collection, add_tag, remove_tag, create_collection, rename_collection,
-            delete_collection, move_collection, rename_tag, set_tag_color, delete_tag, export_vault, import_vault, ffmpeg_available, post_to_audio, compact_vault, cancel_compact,
+            delete_collection, move_collection, rename_tag, set_tag_color, delete_tag, export_vault, import_vault, ffmpeg_available, post_to_audio, delete_media, compact_vault, cancel_compact,
             x_status, x_register, x_install, x_script, x_open_manager, x_check, x_take_connected,
             phone_status, phone_accept, get_translation, translate_post, untranslated_ids
         ])

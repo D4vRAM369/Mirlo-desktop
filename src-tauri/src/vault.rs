@@ -27,7 +27,7 @@ pub struct SavedFile {
     /// Relativa a la carpeta del post, con `/`
     pub path: String,
     pub url: String,
-    /// "ok" | "error" | "skipped" (documento demasiado grande)
+    /// "ok" | "error" | "skipped" (documento demasiado grande) | "deleted" (vídeo que la persona borró)
     pub status: String,
     pub size: u64,
     pub sha256: String,
@@ -69,6 +69,9 @@ pub struct VideoPrefs {
     pub max_side: Option<u32>,
     /// Vídeos de más de estos segundos se guardan solo con su audio (.m4a). None = siempre el vídeo.
     pub audio_over_s: Option<u64>,
+    /// Ruta de un vídeo borrado a mano que hay que volver a bajar ("media/01.mp4"). Los demás borrados se respetan.
+    #[serde(default)]
+    pub restore: Option<String>,
 }
 
 /// `lang`: idioma de la app al guardar ("es" | "en"); solo afecta a los títulos de post.md.
@@ -91,6 +94,12 @@ pub async fn save(root: &Path, ex: Extracted, max_doc: u64, lang: &str, prefs: &
             let cached = previous.iter().find(|file| file.path == rel);
             if m.kind != MediaKind::Photo {
                 video_n += 1; // yt-dlp cuenta los vídeos del post, también los que ya son audio
+                // borrado a mano: sigue borrado aunque se reintente el post, salvo que se pida recuperarlo
+                let gone = previous.iter().find(|f| f.status == "deleted" && (f.path == rel || f.path == audio_rel(&rel)));
+                if let Some(gone) = gone.filter(|g| prefs.restore.as_deref() != Some(g.path.as_str())) {
+                    files.push(gone.clone());
+                    continue;
+                }
                 // ya se pasó a solo audio (al guardar o a mano): un reintento no vuelve a bajar el vídeo
                 if let Some(audio) = kept_audio(&dir, &rel, &previous) {
                     files.push(SavedFile { alt: m.alt_text.clone(), ..audio });
@@ -209,6 +218,23 @@ pub fn replace_file(dir: &Path, old: &str, new: &str) -> Result<(u64, String), S
         }
     }
     Ok((f.size, f.sha256))
+}
+
+/// La persona borró un vídeo: fuera del disco y apuntado como "deleted" (con su URL, para recuperarlo).
+pub fn delete_file(dir: &Path, rel: &str) -> Result<(), String> {
+    let mut json = read_json(dir)?;
+    let entry = json["files"].as_array_mut().into_iter().flatten().find(|f| f["path"] == rel && f["status"] == "ok");
+    let Some(entry) = entry else { return Err(fail("unknown_file")) };
+    entry["status"] = "deleted".into();
+    entry["size"] = 0.into();
+    entry["sha256"] = "".into();
+    let pretty = serde_json::to_string_pretty(&json).map_err(|e| fail_with("internal", e))?;
+    write_atomic(&dir.join("post.json"), pretty.as_bytes())?;
+    // primero post.json y después el archivo: si se corta en medio, queda apuntado como borrado y Recuperar lo arregla
+    match std::fs::remove_file(dir.join(rel)) {
+        Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(fail_with("disk_write", e)),
+        _ => Ok(()),
+    }
 }
 
 /// Cambia solo el bloque "user" de post.json. Atómico: o queda el archivo viejo entero o el nuevo.
@@ -854,6 +880,42 @@ mod tests {
         assert_eq!(std::fs::read(&dest).unwrap(), b"foto anterior");
         assert!(matches!(retry(&new_url), Fetch::Done(file) if file.sha256 != previous.sha256));
         assert_eq!(std::fs::read(&dest).unwrap(), b"foto editada");
+    }
+
+    #[test]
+    fn a_deleted_video_stays_deleted_when_the_post_is_saved_again() {
+        let root = tmp("deleted");
+        let raw = std::fs::read_to_string(format!("{}/../tests/fixtures/video.json", env!("CARGO_MANIFEST_DIR"))).unwrap();
+        let mut post = parser::parse_tweet(&raw).unwrap();
+        // si save() intentase bajarlo, fallaría: no es un host de X (y no se llama a yt-dlp porque ni se intenta)
+        post.media.truncate(1);
+        post.media[0].url = "https://example.invalid/v.mp4".into();
+        post.media[0].smaller.clear();
+        let dir = post_dir(&root, &post);
+        std::fs::create_dir_all(&dir).unwrap();
+        let gone = SavedFile { path: "media/01.mp4".into(), url: "https://video.twimg.com/v.mp4".into(), status: "deleted".into(),
+            size: 0, sha256: String::new(), error: None, alt: None };
+        std::fs::write(dir.join("post.json"), serde_json::to_vec(&serde_json::json!({"files": [&gone]})).unwrap()).unwrap();
+
+        let ex = Extracted { post, source: "syndication", partial: false, raw_json: "{}".into() };
+        let saved = tauri::async_runtime::block_on(save(&root, ex, MAX_DOC_BYTES, "es", &VideoPrefs::default())).unwrap();
+        assert_eq!(saved.status, "ok", "borrar a propósito no deja el post como parcial");
+        assert_eq!((saved.files[0].path.as_str(), saved.files[0].status.as_str(), saved.files[0].url.as_str()),
+            ("media/01.mp4", "deleted", "https://video.twimg.com/v.mp4"));
+    }
+
+    #[test]
+    fn delete_file_removes_it_and_records_it_as_deleted() {
+        let dir = tmp("delete-file");
+        std::fs::create_dir_all(dir.join("media")).unwrap();
+        std::fs::write(dir.join("media/01.mp4"), b"video").unwrap();
+        let json = serde_json::json!({"files": [{"path": "media/01.mp4", "url": "u", "status": "ok", "size": 5, "sha256": "abc", "error": null, "alt": null}]});
+        std::fs::write(dir.join("post.json"), serde_json::to_vec(&json).unwrap()).unwrap();
+        delete_file(&dir, "media/01.mp4").unwrap();
+        assert!(!dir.join("media/01.mp4").exists());
+        let f = &read_json(&dir).unwrap()["files"][0];
+        assert_eq!((&f["status"], &f["size"], &f["url"]), (&"deleted".into(), &0.into(), &"u".into()), "la URL se queda para recuperarlo");
+        assert_eq!(delete_file(&dir, "media/01.mp4"), Err("unknown_file".into()), "dos veces no");
     }
 
     #[test]

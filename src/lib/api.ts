@@ -30,7 +30,7 @@ export interface PostRow {
 export interface FileRow {
   path: string
   url: string
-  status: 'ok' | 'error' | 'skipped'
+  status: 'ok' | 'error' | 'skipped' | 'deleted'
   size: number
   sha256: string
   error: string | null
@@ -108,7 +108,9 @@ export const savePost = (url: string, lang: string) => invoke<PostRow>('save_pos
 export const takeIncoming = () => invoke<string[]>('take_incoming')
 export const showWindow = () => invoke<void>('show_window')
 export const onIncoming = (handler: () => void) => listen('incoming', handler)
-export const retryPost = (id: string, lang: string) => invoke<PostRow>('retry_post', { id, lang, video: prefsForSave() })
+/** `restore`: ruta de un vídeo borrado a mano que hay que volver a bajar; los demás borrados se respetan. */
+export const retryPost = (id: string, lang: string, restore?: string) =>
+  invoke<PostRow>('retry_post', { id, lang, video: { ...prefsForSave(), restore: restore ?? null } })
 export const listPosts = (filter: Filter) => invoke<PostRow[]>('list_posts', { filter })
 export const getPost = (id: string) => invoke<Detail | null>('get_post', { id })
 /** Traducción de texto y cita. `source_lang`: idioma detectado en el original (vacío si no había texto). */
@@ -145,6 +147,7 @@ export async function videoUrl(id: string, path: string) {
 // ---- ahorro de espacio (ffmpeg) ----
 export type CompactProgress = { done: number; total: number; saved_bytes: number; to_audio: number; recompressed: number; errors: string[] }
 export const ffmpegAvailable = () => invoke<boolean>('ffmpeg_available')
+export const deleteMedia = (id: string, path: string) => invoke<void>('delete_media', { id, path })
 export const postToAudio = (id: string) => invoke<number>('post_to_audio', { id })
 export const compactVault = (options: { max_side: number; audio_over_s: number | null }) => invoke<CompactProgress>('compact_vault', { options })
 export const cancelCompact = () => invoke<void>('cancel_compact')

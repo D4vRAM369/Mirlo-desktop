@@ -11,6 +11,7 @@ Ahorra espacio con los vídeos. · *Save space with videos.*
 - Menú **Espacio**: elige la calidad máxima de los vídeos nuevos (1080p, 720p o 480p) y, si quieres, guarda solo el audio de los vídeos largos.
 - Botón **Solo audio** en cada post con vídeo: un vídeo de 92 minutos pasa de 541 MB a 85 MB en segundos, sin perder calidad de sonido.
 - **Compactar bóveda** recomprime los vídeos ya guardados, con barra de progreso y botón para cancelar. Un vídeo solo se sustituye si ocupa al menos una décima parte menos.
+- Cada vídeo tiene un botón **Eliminar vídeo**. En su sitio queda un recuadro con **Volver a bajar vídeo**, que trae solo ese vídeo. «Reintentar» respeta los vídeos que borraste a propósito.
 - La copia de seguridad puede dejar fuera los vídeos; al importarla, **Reintentar** los vuelve a bajar.
 - Antes de dejar contenido fuera, Mirlo avisa: si el post se borra de X, no podrás volver a verlo.
 - «Solo audio» y «Compactar» necesitan ffmpeg instalado.
@@ -20,6 +21,7 @@ Ahorra espacio con los vídeos. · *Save space with videos.*
 - **Space** menu: choose the maximum quality of new videos (1080p, 720p or 480p) and, if you want, keep only the audio of long videos.
 - **Audio only** button on every post with video: a 92-minute video goes from 541 MB to 85 MB in seconds, with no loss in sound quality.
 - **Compact vault** recompresses the videos you already saved, with a progress bar and a cancel button. A video is only replaced if it gets at least a tenth smaller.
+- Every video has a **Delete video** button. In its place you get a box with **Download video again**, which brings back only that video. "Retry" keeps the videos you deleted on purpose.
 - Backups can leave videos out; when you import one, **Retry** downloads them again.
 - Before leaving content out, Mirlo warns you: if the post is deleted from X, you won't be able to see it again.
 - "Audio only" and "Compact" need ffmpeg installed.
