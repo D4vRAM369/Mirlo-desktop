@@ -39,7 +39,8 @@ pub struct ImportSummary {
 
 /// `dest`: el `.zip` que eligió la persona. Se escribe como `.part` y se renombra al acabar.
 /// `with_media` = false: solo post.json, post.md y mirlo.db (copia ligera).
-pub fn export(conn: &Connection, root: &Path, dest: &Path, with_media: bool) -> Result<ExportSummary, String> {
+/// `with_videos` = false: fotos y documentos sí, vídeos no (son el 99 % del peso).
+pub fn export(conn: &Connection, root: &Path, dest: &Path, with_media: bool, with_videos: bool) -> Result<ExportSummary, String> {
     let part = vault::part_path(dest);
     let db_copy = dest.with_extension("db.part");
     let _ = std::fs::remove_file(&db_copy); // VACUUM INTO no escribe encima de nada
@@ -59,7 +60,7 @@ pub fn export(conn: &Connection, root: &Path, dest: &Path, with_media: bool) -> 
             let mut paths = vec!["post.json".to_string(), "post.md".to_string()];
             if with_media {
                 let files = db::get(conn, &id).map_err(export_err)?.map(|d| d.files).unwrap_or_default();
-                paths.extend(files.into_iter().filter(|f| f.status == "ok").map(|f| f.path));
+                paths.extend(files.into_iter().filter(|f| f.status == "ok" && (with_videos || !is_video(&f.path))).map(|f| f.path));
             }
             for p in paths {
                 let file = dir.join(&p);
@@ -81,6 +82,7 @@ pub fn export(conn: &Connection, root: &Path, dest: &Path, with_media: bool) -> 
             "posts": sum.posts,
             "files": sum.files,
             "with_media": with_media,
+            "with_videos": with_media && with_videos,
         });
         zip.start_file("manifest.json", SimpleFileOptions::default()).map_err(export_err)?;
         zip.write_all(&serde_json::to_vec_pretty(&manifest).map_err(export_err)?).map_err(export_err)?;
@@ -234,6 +236,11 @@ fn add_file(zip: &mut ZipWriter<File>, name: &str, path: &Path, method: Compress
     Ok(())
 }
 
+/// Vídeos y GIF se guardan como .mp4 (ver `vault::media_path`).
+fn is_video(path: &str) -> bool {
+    path.ends_with(".mp4")
+}
+
 /// Zip-slip: solo rutas relativas normales ("a/b/c"). Fuera "..", "/x", "C:x" y "\".
 fn is_safe(name: &str) -> bool {
     !name.is_empty() && !name.contains(['\\', ':', '\0']) && Path::new(name).components().all(|c| matches!(c, Component::Normal(_)))
@@ -319,7 +326,7 @@ mod tests {
         let path = format!("{}/../tests/fixtures/{fixture}.json", env!("CARGO_MANIFEST_DIR"));
         let post = parser::parse_tweet(&std::fs::read_to_string(path).unwrap()).unwrap();
         let ex = Extracted { post, source: "syndication", partial: false, raw_json: "{}".into() };
-        let dir = tauri::async_runtime::block_on(vault::save(root, ex, vault::MAX_DOC_BYTES, "es")).unwrap().dir;
+        let dir = tauri::async_runtime::block_on(vault::save(root, ex, vault::MAX_DOC_BYTES, "es", &vault::VideoPrefs::default())).unwrap().dir;
         if let Some(bytes) = photo {
             std::fs::write(dir.join("media/01.jpg"), bytes).unwrap();
             let mut json = json_at(&dir);
@@ -374,7 +381,7 @@ mod tests {
         vault::write_user(&dir, &organize::user_data(&conn_a, "20").unwrap()).unwrap();
 
         let zip = tmp("roundtrip-out").join("copia.zip");
-        assert_eq!(export(&conn_a, &a, &zip, true).unwrap(), ExportSummary { posts: 2, files: 5 });
+        assert_eq!(export(&conn_a, &a, &zip, true, true).unwrap(), ExportSummary { posts: 2, files: 5 });
         assert!(!vault::part_path(&zip).exists(), "sin .part");
         assert!(entries(&zip).contains(&"manifest.json".to_string()) && entries(&zip).contains(&"mirlo.db".to_string()));
 
@@ -399,7 +406,7 @@ mod tests {
         let (a, conn_a) = vault_at("light-a");
         let dir = add_post(&a, &conn_a, "text_only", Some(b"foto"));
         let zip = tmp("light-out").join("ligera.zip");
-        assert_eq!(export(&conn_a, &a, &zip, false).unwrap(), ExportSummary { posts: 1, files: 2 });
+        assert_eq!(export(&conn_a, &a, &zip, false, true).unwrap(), ExportSummary { posts: 1, files: 2 });
         let rel = dir.strip_prefix(&a).unwrap().to_string_lossy().replace('\\', "/");
         assert_eq!(entries(&zip), [format!("{rel}/post.json"), format!("{rel}/post.md"), "manifest.json".into(), "mirlo.db".into()]);
 
@@ -414,6 +421,30 @@ mod tests {
     }
 
     #[test]
+    fn export_without_videos_keeps_photos_and_marks_the_video_missing() {
+        let (a, conn_a) = vault_at("novideo-a");
+        let dir = add_post(&a, &conn_a, "text_only", Some(b"foto"));
+        std::fs::write(dir.join("media/02.mp4"), b"video").unwrap();
+        let mut json = json_at(&dir);
+        json["files"].as_array_mut().unwrap().push(serde_json::json!({"path": "media/02.mp4", "url": "https://video.twimg.com/v.mp4",
+            "status": "ok", "size": 5, "sha256": sha(b"video"), "error": null, "alt": null}));
+        std::fs::write(dir.join("post.json"), serde_json::to_vec_pretty(&json).unwrap()).unwrap();
+        db::upsert(&conn_a, &vault::load(&dir).unwrap()).unwrap();
+
+        let zip = tmp("novideo-out").join("sin-videos.zip");
+        assert_eq!(export(&conn_a, &a, &zip, true, false).unwrap(), ExportSummary { posts: 1, files: 3 });
+        let rel = dir.strip_prefix(&a).unwrap().to_string_lossy().replace('\\', "/");
+        assert!(entries(&zip).contains(&format!("{rel}/media/01.jpg")));
+        assert!(!entries(&zip).contains(&format!("{rel}/media/02.mp4")));
+
+        let (b, conn_b) = vault_at("novideo-b");
+        import(&conn_b, &b, &zip, MAX_IMPORT_BYTES).unwrap();
+        let d = db::get(&conn_b, "20").unwrap().unwrap();
+        let errors: Vec<_> = d.files.iter().map(|f| f.error.as_deref()).collect();
+        assert_eq!(errors, [None, Some("not_in_export")], "la foto llega; el vídeo queda para Reintentar");
+    }
+
+    #[test]
     fn importing_a_post_that_exists_merges_and_never_touches_its_files() {
         let (a, conn_a) = vault_at("merge-a");
         let dir_a = add_post(&a, &conn_a, "text_only", None);
@@ -421,7 +452,7 @@ mod tests {
         organize::set_favorite(&conn_a, "20", true).unwrap();
         vault::write_user(&dir_a, &organize::user_data(&conn_a, "20").unwrap()).unwrap();
         let zip = tmp("merge-out").join("copia.zip");
-        export(&conn_a, &a, &zip, true).unwrap();
+        export(&conn_a, &a, &zip, true, true).unwrap();
 
         let (b, conn_b) = vault_at("merge-b");
         let dir_b = add_post(&b, &conn_b, "text_only", None);
@@ -441,7 +472,7 @@ mod tests {
         let dir = add_post(&a, &conn_a, "text_only", Some(b"original"));
         std::fs::write(dir.join("media/01.jpg"), b"cambiada").unwrap();
         let zip = tmp("hash-out").join("copia.zip");
-        export(&conn_a, &a, &zip, true).unwrap();
+        export(&conn_a, &a, &zip, true, true).unwrap();
         let (b, conn_b) = vault_at("hash-b");
         let rel = dir.strip_prefix(&a).unwrap().to_string_lossy().replace('\\', "/");
         let got = import(&conn_b, &b, &zip, MAX_IMPORT_BYTES).unwrap();

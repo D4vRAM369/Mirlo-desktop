@@ -276,6 +276,15 @@ pub fn upsert(conn: &Connection, s: &Saved) -> rusqlite::Result<()> {
     tx.commit()
 }
 
+/// Un archivo cambió en disco (pasó a audio o se recomprimió). No toca `saved_at`: el post no se mueve en la lista.
+pub fn replace_file(conn: &Connection, id: &str, old: &str, new: &str, size: u64, sha256: &str) -> rusqlite::Result<()> {
+    conn.execute(
+        "UPDATE files SET path = ?3, size = ?4, sha256 = ?5 WHERE post_id = ?1 AND path = ?2",
+        params![id, old, new, size as i64, sha256],
+    )?;
+    Ok(())
+}
+
 /// Apunta un intento fallido. Si el post ya estaba guardado, se conserva la copia: solo cambia el mensaje.
 pub fn record_error(conn: &Connection, id: &str, url: &str, error: &str) -> rusqlite::Result<()> {
     conn.execute(

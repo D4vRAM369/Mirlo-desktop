@@ -1,6 +1,7 @@
 // Comandos de Rust con sus tipos. El frontend no toca red ni disco: todo pasa por aquí.
 import { invoke, convertFileSrc } from '@tauri-apps/api/core'
 import { listen } from '@tauri-apps/api/event'
+import { prefsForSave } from './video-prefs.svelte'
 
 export type Status = 'ok' | 'partial' | 'error'
 export type Kind = 'photo' | 'video' | 'gif' | 'document' | 'text'
@@ -102,12 +103,12 @@ export interface Facets {
 }
 
 /** `lang`: idioma de la app, para los títulos de post.md */
-export const savePost = (url: string, lang: string) => invoke<PostRow>('save_post', { url, lang })
+export const savePost = (url: string, lang: string) => invoke<PostRow>('save_post', { url, lang, video: prefsForSave() })
 /** Enlaces llegados por mirlo://, ya validados en Rust. Al leerlos, la cola se vacía. */
 export const takeIncoming = () => invoke<string[]>('take_incoming')
 export const showWindow = () => invoke<void>('show_window')
 export const onIncoming = (handler: () => void) => listen('incoming', handler)
-export const retryPost = (id: string, lang: string) => invoke<PostRow>('retry_post', { id, lang })
+export const retryPost = (id: string, lang: string) => invoke<PostRow>('retry_post', { id, lang, video: prefsForSave() })
 export const listPosts = (filter: Filter) => invoke<PostRow[]>('list_posts', { filter })
 export const getPost = (id: string) => invoke<Detail | null>('get_post', { id })
 /** Traducción de texto y cita. `source_lang`: idioma detectado en el original (vacío si no había texto). */
@@ -138,8 +139,16 @@ export const openArticleLink = (url: string) => invoke<void>('open_article_link'
 /** Vídeo como URL blob: (WebKitGTK no reproduce vídeos por el protocolo asset:). Libérala con URL.revokeObjectURL. */
 export async function videoUrl(id: string, path: string) {
   const bytes = await invoke<ArrayBuffer>('read_media', { id, path })
-  return URL.createObjectURL(new Blob([bytes], { type: 'video/mp4' }))
+  return URL.createObjectURL(new Blob([bytes], { type: path.endsWith('.m4a') ? 'audio/mp4' : 'video/mp4' }))
 }
+
+// ---- ahorro de espacio (ffmpeg) ----
+export type CompactProgress = { done: number; total: number; saved_bytes: number; to_audio: number; recompressed: number; errors: string[] }
+export const ffmpegAvailable = () => invoke<boolean>('ffmpeg_available')
+export const postToAudio = (id: string) => invoke<number>('post_to_audio', { id })
+export const compactVault = (options: { max_side: number; audio_over_s: number | null }) => invoke<CompactProgress>('compact_vault', { options })
+export const cancelCompact = () => invoke<void>('cancel_compact')
+export const onCompactProgress = (handler: (p: CompactProgress) => void) => listen<CompactProgress>('compact-progress', (e) => handler(e.payload))
 
 // ---- organizar (los nombres de los argumentos van en camelCase: así los espera Tauri) ----
 export const setFavorite = (id: string, value: boolean) => invoke<void>('set_favorite', { id, value })
@@ -184,5 +193,6 @@ export const phoneAccept = (id: string, name: string) => invoke<void>('phone_acc
 export type ExportSummary = { posts: number; files: number }
 export type ImportSummary = { added: number; merged: number; bad_hash: string[]; errors: string[] }
 /** `dest`: ruta del .zip elegida en el diálogo de guardar */
-export const exportVault = (dest: string, withMedia: boolean) => invoke<ExportSummary>('export_vault', { dest, withMedia })
+export const exportVault = (dest: string, withMedia: boolean, withVideos: boolean) =>
+  invoke<ExportSummary>('export_vault', { dest, withMedia, withVideos })
 export const importVault = (src: string) => invoke<ImportSummary>('import_vault', { src })

@@ -6,8 +6,10 @@
 
   let { id, dir, files }: { id: string; dir: string; files: FileRow[] } = $props()
 
-  const photos = $derived(files.filter((f) => !f.path.endsWith('.mp4')))
-  const clips = $derived(files.filter((f) => f.path.endsWith('.mp4')))
+  // .m4a: un vídeo largo del que se guardó solo el audio
+  const isClip = (path: string) => path.endsWith('.mp4') || path.endsWith('.m4a')
+  const photos = $derived(files.filter((f) => !isClip(f.path)))
+  const clips = $derived(files.filter((f) => isClip(f.path)))
   // la rejilla muestra 3 fotos como mucho; la tercera lleva "+N" si hay más
   const shown = $derived(photos.slice(0, 3))
 
@@ -63,7 +65,11 @@
   {#if videos[f.path]}
     <!-- X no da subtítulos de sus vídeos: una <track> vacía solo engañaría al lector de pantalla -->
     <!-- svelte-ignore a11y_media_has_caption -->
-    <video class="clip" controls preload="metadata" src={videos[f.path]}></video>
+    {#if f.path.endsWith('.m4a')}
+      <audio class="audio" controls preload="metadata" src={videos[f.path]}></audio>
+    {:else}
+      <video class="clip" controls preload="metadata" src={videos[f.path]}></video>
+    {/if}
   {:else}
     <div class="clip loading">{t('gallery.loading_video')}</div>
   {/if}
@@ -110,6 +116,7 @@
     background: #000;
     margin-bottom: 12px;
   }
+  .audio { display: block; width: 100%; max-width: 720px; margin-bottom: 12px; }
   .loading { display: grid; place-items: center; aspect-ratio: 16 / 9; color: #c9d1da; }
   .gallery {
     display: grid;

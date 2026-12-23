@@ -6,6 +6,8 @@
   import type { Detail, Facets, Filter, Kind, PostRow, Status, Translation } from './lib/api'
   import ArticleReader from './lib/ArticleReader.svelte'
   import Backup from './lib/Backup.svelte'
+  import Space from './lib/Space.svelte'
+  import { ask } from '@tauri-apps/plugin-dialog'
   import TranslateAll from './lib/TranslateAll.svelte'
   import Gallery from './lib/Gallery.svelte'
   import Integration from './lib/Integration.svelte'
@@ -263,6 +265,18 @@
     if (selectedId === id) await loadDetail(id)
   }
 
+  // Deja solo el audio de los vídeos del post, tras avisar de que el vídeo no vuelve si X lo borra
+  async function toAudio(id: string) {
+    if (!isCurrentPost(id) || !(await ask(t('space.warn_local'), { kind: 'warning' }))) return
+    try {
+      const n = await api.postToAudio(id)
+      message = n ? t('space.to_audio_done', { n }) : t('space.to_audio_none')
+    } catch (e) {
+      message = errorText(e)
+    }
+    if (selectedId === id) await loadDetail(id)
+  }
+
   function openFolder(id: string) {
     if (selectedId === id) api.openFolder(id).catch((e) => (message = errorText(e)))
   }
@@ -398,6 +412,7 @@
     <button type="button" class="btn" onclick={() => phone?.show()}>{t('phone.menu')}</button>
     <TranslateAll onmessage={(m) => (message = m)} ondone={() => translationsVersion++} />
     <Backup onmessage={(m) => (message = m)} ondone={reload} />
+    <Space onmessage={(m) => (message = m)} ondone={reload} />
     <select class="btn" bind:value={theme} aria-label={t('theme.label')} title={t('theme.label')}>
       <option value="">{t('theme.system')}</option>
       {#each THEMES as id (id)}<option value={id}>{themeName[id]()}</option>{/each}
@@ -561,6 +576,7 @@
               </button>
             {/if}
             <button class="btn" onclick={() => openOnX(p.id)}>{t('read.view_on_x')}</button>
+            {#if media.some((f) => f.path.endsWith('.mp4'))}<button class="btn" onclick={() => toAudio(p.id)}>{t('space.to_audio')}</button>{/if}
           </div>
         </header>
         {#if p.status !== 'error' || p.dir}

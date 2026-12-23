@@ -20,3 +20,12 @@ if (missing.length) {
   process.exit(1)
 }
 console.log(`i18n: ${codes.size} códigos de error de Rust, todos traducidos`)
+
+// Los diálogos nativos de Linux (ask/message) leen el texto como plantilla de printf: "10 % menos"
+// salía como "10 Conseguidoenos" (% m = mensaje de error del sistema). Ningún texto lleva %.
+const percent = dict.split('\n').filter((l) => /^\s*'[\w.]+':/.test(l) && l.includes('%'))
+if (percent.length) {
+  console.error(`Textos con % (los diálogos de Linux los rompen):\n${percent.join('\n')}`)
+  process.exit(1)
+}
+

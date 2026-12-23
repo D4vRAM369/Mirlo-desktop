@@ -7,6 +7,7 @@ use crate::article::{self, ArticleBlock, ArticleSpan, ArticleView};
 use crate::error::{fail, fail_with};
 use crate::organize::UserData;
 use crate::parser::{self, MediaKind, Post};
+use crate::shrink;
 use crate::sources::{self, Extracted};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
@@ -21,7 +22,7 @@ pub const MAX_DOC_BYTES: u64 = 50 * 1024 * 1024;
 pub const MAX_VIDEO_BYTES: u64 = 800 * 1024 * 1024;
 const MEDIA_HOSTS: [&str; 2] = ["pbs.twimg.com", "video.twimg.com"];
 
-#[derive(Debug, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct SavedFile {
     /// Relativa a la carpeta del post, con `/`
     pub path: String,
@@ -61,8 +62,17 @@ enum Fetch {
     Failed(String),
 }
 
+/// Preferencias de vídeo que elige la persona (se guardan en la interfaz y llegan con cada guardado).
+#[derive(Debug, Default, Clone, Deserialize)]
+pub struct VideoPrefs {
+    /// Lado corto máximo en píxeles (720 = "720p", también para vídeos verticales). None = la mejor.
+    pub max_side: Option<u32>,
+    /// Vídeos de más de estos segundos se guardan solo con su audio (.m4a). None = siempre el vídeo.
+    pub audio_over_s: Option<u64>,
+}
+
 /// `lang`: idioma de la app al guardar ("es" | "en"); solo afecta a los títulos de post.md.
-pub async fn save(root: &Path, ex: Extracted, max_doc: u64, lang: &str) -> Result<Saved, String> {
+pub async fn save(root: &Path, ex: Extracted, max_doc: u64, lang: &str, prefs: &VideoPrefs) -> Result<Saved, String> {
     let dir = post_dir(root, &ex.post);
     std::fs::create_dir_all(dir.join("media")).map_err(|e| fail_with("disk_write", format!("{}: {e}", dir.display())))?;
     let client = client()?;
@@ -76,22 +86,37 @@ pub async fn save(root: &Path, ex: Extracted, max_doc: u64, lang: &str) -> Resul
     for (prefix, p) in posts {
         let mut video_n = 0;
         for (i, m) in p.media.iter().enumerate() {
-            let rel = media_path(prefix, i + 1, m.kind, &m.url);
+            let mut rel = media_path(prefix, i + 1, m.kind, &m.url);
             let dest = dir.join(&rel);
             let cached = previous.iter().find(|file| file.path == rel);
+            if m.kind != MediaKind::Photo {
+                video_n += 1; // yt-dlp cuenta los vídeos del post, también los que ya son audio
+                // ya se pasó a solo audio (al guardar o a mano): un reintento no vuelve a bajar el vídeo
+                if let Some(audio) = kept_audio(&dir, &rel, &previous) {
+                    files.push(SavedFile { alt: m.alt_text.clone(), ..audio });
+                    continue;
+                }
+            }
             let (url, mut got) = if m.kind == MediaKind::Photo {
                 (m.url.as_str(), get_media(&client, &m.url, &dest, u64::MAX, cached).await)
             } else {
                 let urls: Vec<&str> = std::iter::once(&m.url).chain(&m.smaller).map(String::as_str).filter(|u| is_media_url(u)).collect();
+                let urls = within_cap(urls, prefs.max_side);
                 match get_video(&client, &urls, &dest, MAX_VIDEO_BYTES, cached).await {
                     ("", got) => (m.url.as_str(), got),
                     found => found,
                 }
             };
-            if m.kind != MediaKind::Photo {
-                video_n += 1;
-                if matches!(got, Fetch::Failed(_)) {
-                    got = ytdlp_download(&p.url, video_n, &dest).await;
+            if m.kind != MediaKind::Photo && matches!(got, Fetch::Failed(_)) {
+                got = ytdlp_download(&p.url, video_n, &dest, prefs.max_side).await;
+            }
+            let long = matches!((prefs.audio_over_s, m.duration_ms), (Some(limit), Some(ms)) if ms / 1000 > limit);
+            if m.kind == MediaKind::Video && long && matches!(got, Fetch::Done(_)) {
+                let video = dest.clone();
+                // si ffmpeg falta o falla, se queda el vídeo: mejor ocupar más que perderlo
+                if let Ok(Ok(audio)) = tauri::async_runtime::spawn_blocking(move || shrink::to_audio(&video)).await {
+                    got = hash_file(&audio);
+                    rel = audio_rel(&rel);
                 }
             }
             files.extend(record(rel, url, got).map(|f| SavedFile { alt: m.alt_text.clone(), ..f }));
@@ -149,6 +174,41 @@ pub async fn save(root: &Path, ex: Extracted, max_doc: u64, lang: &str) -> Resul
     write_atomic(&dir.join("post.md"), markdown.as_bytes())?;
 
     Ok(Saved { dir, status: status.into(), source: ex.source.into(), post: ex.post, files })
+}
+
+fn audio_rel(video_rel: &str) -> String {
+    format!("{}.m4a", video_rel.trim_end_matches(".mp4"))
+}
+
+/// El audio que sustituyó a este vídeo, si sigue en disco tal como se apuntó.
+fn kept_audio(dir: &Path, video_rel: &str, previous: &[SavedFile]) -> Option<SavedFile> {
+    let rel = audio_rel(video_rel);
+    let prev = previous.iter().find(|f| f.path == rel && f.status == "ok")?;
+    match hash_file(&dir.join(&rel)) {
+        Fetch::Done(f) if f.sha256 == prev.sha256 => Some(prev.clone()),
+        _ => None,
+    }
+}
+
+/// Un archivo del post cambió en disco (pasó a audio o se recomprimió): post.json apunta la ruta,
+/// tamaño y SHA-256 nuevos, y post.md enlaza al archivo nuevo. `old` y `new` pueden ser la misma ruta.
+/// Devuelve el tamaño y el SHA-256 nuevos, para apuntarlos también en la BD.
+pub fn replace_file(dir: &Path, old: &str, new: &str) -> Result<(u64, String), String> {
+    let Fetch::Done(f) = hash_file(&dir.join(new)) else { return Err(fail_with("read_file", new)) };
+    let mut json = read_json(dir)?;
+    for file in json["files"].as_array_mut().into_iter().flatten().filter(|file| file["path"] == old) {
+        file["path"] = new.into();
+        file["size"] = f.size.into();
+        file["sha256"] = f.sha256.clone().into();
+    }
+    let pretty = serde_json::to_string_pretty(&json).map_err(|e| fail_with("internal", e))?;
+    write_atomic(&dir.join("post.json"), pretty.as_bytes())?;
+    if old != new {
+        if let Ok(md) = std::fs::read_to_string(dir.join("post.md")) {
+            write_atomic(&dir.join("post.md"), md.replace(old, new).as_bytes())?;
+        }
+    }
+    Ok((f.size, f.sha256))
 }
 
 /// Cambia solo el bloque "user" de post.json. Atómico: o queda el archivo viejo entero o el nuevo.
@@ -309,6 +369,22 @@ async fn get_media(client: &reqwest::Client, url: &str, dest: &Path, max: u64, p
 /// La mejor calidad que quepa en `max`. `urls` va de mejor a peor (X da cada vídeo en varios MP4)
 /// y el `Content-Length` llega antes que el cuerpo: descartar uno grande no cuesta bajarlo.
 /// Si ninguno cabe queda "Supera N MB". Devuelve también la URL que se usó.
+/// Lado corto de un vídeo de X, leído de su URL (".../avc1/1280x720/abc.mp4" → 720).
+fn short_side(url: &str) -> Option<u32> {
+    url.split('/').find_map(|seg| {
+        let (w, h) = seg.split_once('x')?;
+        Some(w.parse::<u32>().ok()?.min(h.parse().ok()?))
+    })
+}
+
+/// Deja las variantes (de mejor a peor) que no pasan del tope. Si ninguna cabe, la más pequeña.
+/// Las que no dicen su tamaño se quedan: mejor bajar algo que nada.
+fn within_cap(urls: Vec<&str>, cap: Option<u32>) -> Vec<&str> {
+    let Some(cap) = cap else { return urls };
+    let fit: Vec<&str> = urls.iter().copied().filter(|u| short_side(u).is_none_or(|s| s <= cap)).collect();
+    if fit.is_empty() { urls.last().copied().into_iter().collect() } else { fit }
+}
+
 async fn get_video<'a>(client: &reqwest::Client, urls: &[&'a str], dest: &Path, max: u64, previous: Option<&SavedFile>) -> (&'a str, Fetch) {
     if let Some(previous) = previous {
         if let Some(&url) = urls.iter().find(|&&url| url == previous.url) {
@@ -434,7 +510,7 @@ async fn fetch_once(client: &reqwest::Client, url: &str, part: &Path, max: u64, 
 
 /// Respaldo para vídeos: yt-dlp sabe pedirlos aunque el enlace directo caduque o dé 403.
 /// `n` es la posición del vídeo entre los vídeos del post (yt-dlp los trata como lista).
-async fn ytdlp_download(post_url: &str, n: usize, dest: &Path) -> Fetch {
+async fn ytdlp_download(post_url: &str, n: usize, dest: &Path, max_side: Option<u32>) -> Fetch {
     let tmp = dest.with_extension("ytdlp.mp4");
     // yt-dlp puede dar por completada una descarga si encuentra un temporal de otro intento.
     if let Err(e) = std::fs::remove_file(&tmp) {
@@ -449,7 +525,9 @@ async fn ytdlp_download(post_url: &str, n: usize, dest: &Path) -> Fetch {
             // formatos sin tamaño conocido; a esos los corta --max-filesize)
             .args(["--no-warnings", "--no-part", "--max-filesize", &MAX_VIDEO_BYTES.to_string()])
             .args(["-f", &{
-                let fits = format!("[filesize<?{MAX_VIDEO_BYTES}][filesize_approx<?{MAX_VIDEO_BYTES}]");
+                // ponytail: el tope mira la altura; un vertical sale algo más pequeño de lo pedido
+                let cap = max_side.map(|c| format!("[height<=?{c}]")).unwrap_or_default();
+                let fits = format!("[filesize<?{MAX_VIDEO_BYTES}][filesize_approx<?{MAX_VIDEO_BYTES}]{cap}");
                 format!("best[ext=mp4]{fits}/best{fits}")
             }])
             .args(["--playlist-items", &n.to_string(), "-o"])
@@ -779,6 +857,19 @@ mod tests {
     }
 
     #[test]
+    fn resolution_cap_keeps_variants_whose_short_side_fits() {
+        let v = |s: &str| format!("https://video.twimg.com/ext_tw_video/1/pu/vid/avc1/{s}/a.mp4");
+        let (k4, hd, sd, vert) = (v("3840x2160"), v("1280x720"), v("640x360"), v("720x1280"));
+        let all = vec![k4.as_str(), hd.as_str(), sd.as_str()];
+        assert_eq!(short_side(&vert), Some(720), "vertical: cuenta el lado corto");
+        assert_eq!(within_cap(all.clone(), None), all, "sin tope, todas");
+        assert_eq!(within_cap(all.clone(), Some(720)), [hd.as_str(), sd.as_str()]);
+        assert_eq!(within_cap(all.clone(), Some(100)), [sd.as_str()], "ninguna cabe: la más pequeña");
+        let gif = "https://video.twimg.com/tweet_video/E3oaRJwWQAYxwM-.mp4";
+        assert_eq!(within_cap(vec![gif], Some(360)), [gif], "sin tamaño en la URL: se queda");
+    }
+
+    #[test]
     fn video_too_big_falls_back_to_a_smaller_variant() {
         let dir = tmp("video");
         let dest = dir.join("media/01.mp4");
@@ -890,7 +981,7 @@ mod tests {
         // El guardado del texto se prueba sin descargar las fotos del fixture.
         post.media.clear();
         let extracted = Extracted { post, source: "fxtwitter-article", partial, raw_json: raw.into() };
-        let saved = tauri::async_runtime::block_on(save(&tmp("article"), extracted, MAX_DOC_BYTES, "es")).unwrap();
+        let saved = tauri::async_runtime::block_on(save(&tmp("article"), extracted, MAX_DOC_BYTES, "es", &VideoPrefs::default())).unwrap();
         assert!(std::fs::read_to_string(saved.dir.join("post.md")).unwrap().contains("## Un subtítulo"));
         assert_eq!(read_json(&saved.dir).unwrap()["post"]["text"], saved.post.text);
         let legacy = tmp("article-legacy");
@@ -915,7 +1006,7 @@ mod tests {
             let extracted = sources::extract(id).await.unwrap();
             assert_eq!(extracted.source, "fxtwitter-article");
             assert!(extracted.post.text.len() > 5_000);
-            save(&root, extracted, MAX_DOC_BYTES, "es").await.unwrap()
+            save(&root, extracted, MAX_DOC_BYTES, "es", &VideoPrefs::default()).await.unwrap()
         });
         assert_eq!(saved.post.id, id);
         let markdown = std::fs::read_to_string(saved.dir.join("post.md")).unwrap();
@@ -934,7 +1025,7 @@ mod tests {
         let root = tmp("live");
         for id in ["2051361508181856362", "1969515038512926823", "1403463121138851843", "1846679441088696480", "2024282115454419182"] {
             let saved = tauri::async_runtime::block_on(async {
-                save(&root, sources::extract(id).await.unwrap(), MAX_DOC_BYTES, "es").await.unwrap()
+                save(&root, sources::extract(id).await.unwrap(), MAX_DOC_BYTES, "es", &VideoPrefs::default()).await.unwrap()
             });
             println!("{id} {} {} {:?}", saved.status, saved.source, saved.dir);
             for f in &saved.files {
@@ -952,7 +1043,7 @@ mod tests {
     fn live_ytdlp_fallback_downloads_video() {
         let dest = tmp("ytdlp").join("media/01.mp4");
         std::fs::create_dir_all(dest.parent().unwrap()).unwrap();
-        let got = tauri::async_runtime::block_on(ytdlp_download("https://x.com/rauchg/status/1969515038512926823", 1, &dest));
+        let got = tauri::async_runtime::block_on(ytdlp_download("https://x.com/rauchg/status/1969515038512926823", 1, &dest, None));
         assert!(matches!(&got, Fetch::Done(f) if f.size > 100_000 && f.sha256.len() == 64), "{got:?}");
         assert!(!dest.with_extension("ytdlp.mp4").exists(), "no queda el temporal");
         let head = std::fs::read(&dest).unwrap();
@@ -964,12 +1055,12 @@ mod tests {
         let root = tmp("user");
         let ex = || Extracted { post: post("text_only"), source: "syndication", partial: false, raw_json: "{}".into() };
         let read = |dir: &Path| -> serde_json::Value { serde_json::from_slice(&std::fs::read(dir.join("post.json")).unwrap()).unwrap() };
-        let first = tauri::async_runtime::block_on(save(&root, ex(), MAX_DOC_BYTES, "es")).unwrap();
+        let first = tauri::async_runtime::block_on(save(&root, ex(), MAX_DOC_BYTES, "es", &VideoPrefs::default())).unwrap();
         assert_eq!(read(&first.dir)["user"], serde_json::json!({"collection": null, "tags": [], "favorite": false, "note": ""}));
         let mine = UserData { collection: Some("Recetas".into()), tags: vec!["pan".into()], favorite: true, note: "ojo".into() };
         write_user(&first.dir, &mine).unwrap();
         assert!(!part_path(&first.dir.join("post.json")).exists(), "sin .part");
-        let again = tauri::async_runtime::block_on(save(&root, ex(), MAX_DOC_BYTES, "es")).unwrap();
+        let again = tauri::async_runtime::block_on(save(&root, ex(), MAX_DOC_BYTES, "es", &VideoPrefs::default())).unwrap();
         let json = read(&again.dir);
         assert_eq!(serde_json::from_value::<UserData>(json["user"].clone()).unwrap(), mine, "re-guardar no lo pisa");
         assert_eq!(json["post"]["id"], "20", "el resto se reescribió");

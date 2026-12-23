@@ -10,12 +10,14 @@ mod translate;
 mod integration;
 mod organize;
 mod parser;
+mod shrink;
 mod sources;
 mod vault;
 mod x_url;
 
 use error::{fail, fail_with};
 use std::collections::HashMap;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, Weak};
 use std::time::Duration;
@@ -123,26 +125,26 @@ fn watch_inbox(app: tauri::AppHandle, dir: PathBuf) {
 
 /// Pegar enlace → leer → descargar → indexar. Si falla, queda apuntado como error para reintentar.
 #[tauri::command]
-async fn save_post(app: State<'_, App>, url: String, lang: String) -> Result<db::PostRow, String> {
+async fn save_post(app: State<'_, App>, url: String, lang: String, video: Option<vault::VideoPrefs>) -> Result<db::PostRow, String> {
     let id = x_url::status_id(&url)?;
-    save_by_id(&app, &id, &lang).await
+    save_by_id(&app, &id, &lang, &video.unwrap_or_default()).await
 }
 
 #[tauri::command]
-async fn retry_post(app: State<'_, App>, id: String, lang: String) -> Result<db::PostRow, String> {
+async fn retry_post(app: State<'_, App>, id: String, lang: String, video: Option<vault::VideoPrefs>) -> Result<db::PostRow, String> {
     if id.is_empty() || id.len() > 20 || !id.bytes().all(|b| b.is_ascii_digit()) {
         return Err(fail("invalid_post_id"));
     }
-    save_by_id(&app, &id, &lang).await
+    save_by_id(&app, &id, &lang, &video.unwrap_or_default()).await
 }
 
-async fn save_by_id(app: &App, id: &str, lang: &str) -> Result<db::PostRow, String> {
+async fn save_by_id(app: &App, id: &str, lang: &str, video: &vault::VideoPrefs) -> Result<db::PostRow, String> {
     let lang = if lang == "en" { "en" } else { "es" };
     let extracted = sources::extract(id).await;
-    store_extraction(app, id, extracted, lang).await
+    store_extraction(app, id, extracted, lang, video).await
 }
 
-async fn store_extraction(app: &App, id: &str, extracted: Result<sources::Extracted, String>, lang: &str) -> Result<db::PostRow, String> {
+async fn store_extraction(app: &App, id: &str, extracted: Result<sources::Extracted, String>, lang: &str, video: &vault::VideoPrefs) -> Result<db::PostRow, String> {
     // Dos guardados del mismo ID comparten los destinos y deben comprobar la copia anterior por turno.
     let lock = app.save_lock(id)?;
     let _saving = lock.lock().await;
@@ -153,7 +155,7 @@ async fn store_extraction(app: &App, id: &str, extracted: Result<sources::Extrac
             if keep_article {
                 Err(fail("article_copy_preserved"))
             } else {
-                vault::save(&app.root, extracted, vault::MAX_DOC_BYTES, lang).await
+                vault::save(&app.root, extracted, vault::MAX_DOC_BYTES, lang, video).await
             }
         }
         Err(e) => Err(e),
@@ -193,7 +195,7 @@ mod tests {
                 source: sources::ARTICLE_SOURCE,
                 partial: false,
                 raw_json: raw.into(),
-            }), "es").await.unwrap();
+            }), "es", &vault::VideoPrefs::default()).await.unwrap();
             let dir = PathBuf::from(original.dir.as_deref().unwrap());
             let json = std::fs::read(dir.join("post.json")).unwrap();
             let markdown = std::fs::read(dir.join("post.md")).unwrap();
@@ -204,7 +206,7 @@ mod tests {
                 source: "oembed",
                 partial: true,
                 raw_json: "{}".into(),
-            }), "es").await;
+            }), "es", &vault::VideoPrefs::default()).await;
             assert!(matches!(retry, Err(e) if e == "article_copy_preserved"));
 
             let detail = db::get(&app.db().unwrap(), "123").unwrap().unwrap();
@@ -390,9 +392,52 @@ fn sync_user(app: &App, conn: &rusqlite::Connection, ids: &[String]) -> Result<(
 // y los demás comandos sigan respondiendo mientras se comprime o se descomprime ----
 
 #[tauri::command]
-async fn export_vault(app: State<'_, App>, dest: String, with_media: bool) -> Result<backup::ExportSummary, String> {
+async fn export_vault(app: State<'_, App>, dest: String, with_media: bool, with_videos: bool) -> Result<backup::ExportSummary, String> {
     let root = app.root.clone();
-    blocking(move || backup::export(&db::open(&root.join("mirlo.db")).map_err(db_err)?, &root, Path::new(&dest), with_media)).await
+    blocking(move || backup::export(&db::open(&root.join("mirlo.db")).map_err(db_err)?, &root, Path::new(&dest), with_media, with_videos)).await
+}
+
+// ---- ahorro de espacio (ffmpeg) ----
+
+#[tauri::command]
+async fn ffmpeg_available() -> bool {
+    tauri::async_runtime::spawn_blocking(shrink::ffmpeg_available).await.unwrap_or(false)
+}
+
+/// Deja solo el audio de los vídeos de un post. Devuelve cuántos cambió.
+#[tauri::command]
+async fn post_to_audio(app: State<'_, App>, id: String) -> Result<u32, String> {
+    let root = app.root.clone();
+    let lock = app.save_lock(&id)?; // que no coincida con un Reintentar del mismo post
+    let _busy = lock.lock().await;
+    blocking(move || shrink::post_to_audio(&db::open(&root.join("mirlo.db")).map_err(db_err)?, &root, &id)).await
+}
+
+static COMPACTING: AtomicBool = AtomicBool::new(false);
+static CANCEL_COMPACT: AtomicBool = AtomicBool::new(false);
+
+/// Recomprime la bóveda. Avisa del avance con el evento "compact-progress". Una sola a la vez.
+#[tauri::command]
+async fn compact_vault(app: State<'_, App>, handle: tauri::AppHandle, options: shrink::CompactOptions) -> Result<shrink::CompactProgress, String> {
+    if COMPACTING.swap(true, Ordering::SeqCst) {
+        return Err(fail("compact_running"));
+    }
+    CANCEL_COMPACT.store(false, Ordering::SeqCst);
+    let root = app.root.clone();
+    let result = blocking(move || {
+        let conn = db::open(&root.join("mirlo.db")).map_err(db_err)?;
+        shrink::compact(&conn, &root, &options, &CANCEL_COMPACT, |p| {
+            let _ = handle.emit("compact-progress", p);
+        })
+    })
+    .await;
+    COMPACTING.store(false, Ordering::SeqCst);
+    result
+}
+
+#[tauri::command]
+fn cancel_compact() {
+    CANCEL_COMPACT.store(true, Ordering::SeqCst);
 }
 
 #[tauri::command]
@@ -659,7 +704,7 @@ fn main() {
         .invoke_handler(tauri::generate_handler![
             save_post, retry_post, take_incoming, show_window, list_posts, get_post, facets, open_folder, open_on_x, open_article_link, read_media,
             set_favorite, set_note, set_collection, add_tag, remove_tag, create_collection, rename_collection,
-            delete_collection, move_collection, rename_tag, set_tag_color, delete_tag, export_vault, import_vault,
+            delete_collection, move_collection, rename_tag, set_tag_color, delete_tag, export_vault, import_vault, ffmpeg_available, post_to_audio, compact_vault, cancel_compact,
             x_status, x_register, x_install, x_script, x_open_manager, x_check, x_take_connected,
             phone_status, phone_accept, get_translation, translate_post, untranslated_ids
         ])
