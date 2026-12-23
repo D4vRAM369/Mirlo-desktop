@@ -392,9 +392,15 @@ fn sync_user(app: &App, conn: &rusqlite::Connection, ids: &[String]) -> Result<(
 // y los demás comandos sigan respondiendo mientras se comprime o se descomprime ----
 
 #[tauri::command]
-async fn export_vault(app: State<'_, App>, dest: String, with_media: bool, with_videos: bool) -> Result<backup::ExportSummary, String> {
+async fn export_vault(app: State<'_, App>, handle: tauri::AppHandle, dest: String, with_media: bool, with_videos: bool) -> Result<backup::ExportSummary, String> {
     let root = app.root.clone();
-    blocking(move || backup::export(&db::open(&root.join("mirlo.db")).map_err(db_err)?, &root, Path::new(&dest), with_media, with_videos)).await
+    blocking(move || {
+        let conn = db::open(&root.join("mirlo.db")).map_err(db_err)?;
+        backup::export(&conn, &root, Path::new(&dest), with_media, with_videos, |done, total| {
+            let _ = handle.emit("backup-progress", (done, total));
+        })
+    })
+    .await
 }
 
 // ---- ahorro de espacio (ffmpeg) ----
@@ -459,9 +465,15 @@ fn cancel_compact() {
 }
 
 #[tauri::command]
-async fn import_vault(app: State<'_, App>, src: String) -> Result<backup::ImportSummary, String> {
+async fn import_vault(app: State<'_, App>, handle: tauri::AppHandle, src: String) -> Result<backup::ImportSummary, String> {
     let root = app.root.clone();
-    blocking(move || backup::import(&db::open(&root.join("mirlo.db")).map_err(db_err)?, &root, Path::new(&src), backup::MAX_IMPORT_BYTES)).await
+    blocking(move || {
+        let conn = db::open(&root.join("mirlo.db")).map_err(db_err)?;
+        backup::import(&conn, &root, Path::new(&src), backup::MAX_IMPORT_BYTES, |done, total| {
+            let _ = handle.emit("backup-progress", (done, total));
+        })
+    })
+    .await
 }
 
 async fn blocking<T: Send + 'static>(work: impl FnOnce() -> Result<T, String> + Send + 'static) -> Result<T, String> {

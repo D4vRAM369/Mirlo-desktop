@@ -285,6 +285,17 @@ pub fn replace_file(conn: &Connection, id: &str, old: &str, new: &str, size: u64
     Ok(())
 }
 
+/// Fecha de guardado que trae una copia importada: se queda la más antigua (la de verdad).
+/// Sin esto, todo lo importado tenía la hora de la importación y la lista salía en orden alfabético.
+pub fn keep_oldest_saved_at(conn: &Connection, id: &str, saved_at: &str) -> rusqlite::Result<()> {
+    // solo "AAAA-MM-DDTHH:MM:SSZ": se compara como texto, y una fecha rara no debe colarse
+    let ok = saved_at.len() == 20 && saved_at.ends_with('Z') && saved_at.as_bytes()[10] == b'T' && saved_at[..4].bytes().all(|b| b.is_ascii_digit());
+    if ok {
+        conn.execute("UPDATE posts SET saved_at = ?2 WHERE id = ?1 AND saved_at > ?2", params![id, saved_at])?;
+    }
+    Ok(())
+}
+
 pub fn mark_deleted(conn: &Connection, id: &str, path: &str) -> rusqlite::Result<()> {
     conn.execute("UPDATE files SET status = 'deleted', size = 0, sha256 = '' WHERE post_id = ?1 AND path = ?2", params![id, path])?;
     Ok(())

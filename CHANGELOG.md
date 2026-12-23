@@ -12,6 +12,8 @@ Ahorra espacio con los vídeos. · *Save space with videos.*
 - Botón **Solo audio** en cada post con vídeo: un vídeo de 92 minutos pasa de 541 MB a 85 MB en segundos, sin perder calidad de sonido.
 - **Compactar bóveda** recomprime los vídeos ya guardados, con barra de progreso y botón para cancelar. Un vídeo solo se sustituye si ocupa al menos una décima parte menos.
 - Cada vídeo tiene un botón **Eliminar vídeo**. En su sitio queda un recuadro con **Volver a bajar vídeo**, que trae solo ese vídeo. «Reintentar» respeta los vídeos que borraste a propósito.
+- Importar y exportar una copia muestra una barra con el porcentaje y el tiempo restante. Si algún post no se puede importar, sale la lista completa.
+- Al importar, los posts conservan la fecha en que se guardaron: antes salían en orden alfabético. Para arreglar una bóveda ya importada, vuelve a importar la misma copia.
 - La copia de seguridad puede dejar fuera los vídeos; al importarla, **Reintentar** los vuelve a bajar.
 - Antes de dejar contenido fuera, Mirlo avisa: si el post se borra de X, no podrás volver a verlo.
 - «Solo audio» y «Compactar» necesitan ffmpeg instalado.
@@ -22,6 +24,8 @@ Ahorra espacio con los vídeos. · *Save space with videos.*
 - **Audio only** button on every post with video: a 92-minute video goes from 541 MB to 85 MB in seconds, with no loss in sound quality.
 - **Compact vault** recompresses the videos you already saved, with a progress bar and a cancel button. A video is only replaced if it gets at least a tenth smaller.
 - Every video has a **Delete video** button. In its place you get a box with **Download video again**, which brings back only that video. "Retry" keeps the videos you deleted on purpose.
+- Importing and exporting a backup shows a bar with the percentage and the time left. If a post can't be imported, you get the full list.
+- Imported posts keep the date they were saved: before, they showed up in alphabetical order. To fix a vault you already imported, import the same backup again.
 - Backups can leave videos out; when you import one, **Retry** downloads them again.
 - Before leaving content out, Mirlo warns you: if the post is deleted from X, you won't be able to see it again.
 - "Audio only" and "Compact" need ffmpeg installed.

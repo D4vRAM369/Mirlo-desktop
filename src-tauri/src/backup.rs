@@ -40,7 +40,7 @@ pub struct ImportSummary {
 /// `dest`: el `.zip` que eligió la persona. Se escribe como `.part` y se renombra al acabar.
 /// `with_media` = false: solo post.json, post.md y mirlo.db (copia ligera).
 /// `with_videos` = false: fotos y documentos sí, vídeos no (son el 99 % del peso).
-pub fn export(conn: &Connection, root: &Path, dest: &Path, with_media: bool, with_videos: bool) -> Result<ExportSummary, String> {
+pub fn export(conn: &Connection, root: &Path, dest: &Path, with_media: bool, with_videos: bool, mut progress: impl FnMut(u64, u64)) -> Result<ExportSummary, String> {
     let part = vault::part_path(dest);
     let db_copy = dest.with_extension("db.part");
     let _ = std::fs::remove_file(&db_copy); // VACUUM INTO no escribe encima de nada
@@ -50,7 +50,11 @@ pub fn export(conn: &Connection, root: &Path, dest: &Path, with_media: bool, wit
         let mut zip = ZipWriter::new(File::create(&part).map_err(export_err)?);
         let mut sum = ExportSummary { posts: 0, files: 0 };
         add_file(&mut zip, "mirlo.db", &db_copy, CompressionMethod::Deflated)?;
-        for (id, dir) in post_dirs(conn)? {
+        let dirs = post_dirs(conn)?;
+        let total = dirs.len() as u64; // ponytail: en posts, no en bytes; basta para una estimación
+        progress(0, total);
+        for (i, (id, dir)) in dirs.into_iter().enumerate() {
+            progress(i as u64, total);
             let dir = PathBuf::from(dir);
             let Ok(rel) = dir.strip_prefix(root) else { continue }; // fuera de la bóveda: no se exporta
             if !dir.join("post.json").is_file() {
@@ -98,11 +102,14 @@ pub fn export(conn: &Connection, root: &Path, dest: &Path, with_media: bool, wit
 }
 
 /// Fusiona `src` en la bóveda. Antes de escribir nada se valida todo el zip: manifest, rutas y tamaño.
-pub fn import(conn: &Connection, root: &Path, src: &Path, max_bytes: u64) -> Result<ImportSummary, String> {
+/// `progress(bytes_hechos, bytes_total)` se llama al empezar y tras cada post. En bytes y no en posts:
+/// un post con un vídeo de 2 GB tarda mucho más que uno de texto, y el % y el tiempo restante mentirían.
+pub fn import(conn: &Connection, root: &Path, src: &Path, max_bytes: u64, mut progress: impl FnMut(u64, u64)) -> Result<ImportSummary, String> {
     let invalid = |e: &dyn std::fmt::Display| fail_with("import_invalid", e);
     let mut zip = ZipArchive::new(File::open(src).map_err(|e| invalid(&e))?).map_err(|e| invalid(&e))?;
     let mut names = HashSet::new();
     let mut total = 0u64;
+    let mut post_bytes: std::collections::HashMap<String, u64> = Default::default(); // "usuario/carpeta" → bytes
     for i in 0..zip.len() {
         let f = zip.by_index(i).map_err(|e| invalid(&e))?;
         let name = f.name().map_err(|e| invalid(&e))?.into_owned();
@@ -110,6 +117,9 @@ pub fn import(conn: &Connection, root: &Path, src: &Path, max_bytes: u64) -> Res
             return Err(fail_with("import_unsafe_path", name));
         }
         total = total.saturating_add(f.size());
+        if let [user, folder, _, ..] = name.split('/').collect::<Vec<_>>()[..] {
+            *post_bytes.entry(format!("{user}/{folder}")).or_default() += f.size();
+        }
         if !f.is_dir() {
             names.insert(name);
         }
@@ -135,11 +145,16 @@ pub fn import(conn: &Connection, root: &Path, src: &Path, max_bytes: u64) -> Res
     let mut sum = ImportSummary::default();
     let mut posts: Vec<&String> = names.iter().filter(|n| n.ends_with("/post.json") && n.split('/').count() == 3).collect();
     posts.sort();
+    let all: u64 = posts.iter().map(|n| post_bytes.get(n.trim_end_matches("/post.json")).copied().unwrap_or(0)).sum();
+    let mut done = 0u64;
+    progress(0, all);
     for name in posts {
         let rel = name.trim_end_matches("/post.json");
         if let Err(e) = import_post(conn, root, &mut zip, rel, &names, &mut sum) {
             sum.errors.push(format!("{rel}: {e}"));
         }
+        done += post_bytes.get(rel).copied().unwrap_or(0);
+        progress(done, all);
     }
     Ok(sum)
 }
@@ -149,6 +164,7 @@ fn import_post(conn: &Connection, root: &Path, zip: &mut ZipArchive<File>, rel: 
         serde_json::from_slice(&read_entry(zip, &format!("{rel}/post.json"))?).map_err(|e| fail_with("import_invalid", e))?;
     let id = json["post"]["id"].as_str().filter(|id| !id.is_empty() && id.bytes().all(|b| b.is_ascii_digit())).ok_or_else(|| fail("import_invalid"))?.to_string();
     let imported: UserData = serde_json::from_value(json["user"].take()).unwrap_or_default();
+    let saved_at = json["saved_at"].as_str().unwrap_or("").to_string();
     let existing = db::get(conn, &id).map_err(db_err)?.and_then(|d| d.post.dir).map(PathBuf::from);
     let (dir, before) = match existing {
         // ya está: sus archivos y su texto no se tocan, solo se suman los datos de la persona
@@ -198,6 +214,7 @@ fn import_post(conn: &Connection, root: &Path, zip: &mut ZipArchive<File>, rel: 
             (dir, imported.clone())
         }
     };
+    db::keep_oldest_saved_at(conn, &id, &saved_at).map_err(db_err)?;
     organize::apply_user(conn, &id, &organize::merge_user(&organize::user_data(conn, &id)?, &imported))?;
     let after = organize::user_data(conn, &id)?;
     if after != before && dir.starts_with(root) {
@@ -381,12 +398,12 @@ mod tests {
         vault::write_user(&dir, &organize::user_data(&conn_a, "20").unwrap()).unwrap();
 
         let zip = tmp("roundtrip-out").join("copia.zip");
-        assert_eq!(export(&conn_a, &a, &zip, true, true).unwrap(), ExportSummary { posts: 2, files: 5 });
+        assert_eq!(export(&conn_a, &a, &zip, true, true, |_, _| {}).unwrap(), ExportSummary { posts: 2, files: 5 });
         assert!(!vault::part_path(&zip).exists(), "sin .part");
         assert!(entries(&zip).contains(&"manifest.json".to_string()) && entries(&zip).contains(&"mirlo.db".to_string()));
 
         let (b, conn_b) = vault_at("roundtrip-b");
-        assert_eq!(import(&conn_b, &b, &zip, MAX_IMPORT_BYTES).unwrap(), ImportSummary { added: 2, ..Default::default() });
+        assert_eq!(import(&conn_b, &b, &zip, MAX_IMPORT_BYTES, |_, _| {}).unwrap(), ImportSummary { added: 2, ..Default::default() });
         let copy = b.join(dir.strip_prefix(&a).unwrap());
         for f in ["post.json", "post.md", "media/01.jpg"] {
             assert_eq!(std::fs::read(copy.join(f)).unwrap(), std::fs::read(dir.join(f)).unwrap(), "{f}");
@@ -406,12 +423,12 @@ mod tests {
         let (a, conn_a) = vault_at("light-a");
         let dir = add_post(&a, &conn_a, "text_only", Some(b"foto"));
         let zip = tmp("light-out").join("ligera.zip");
-        assert_eq!(export(&conn_a, &a, &zip, false, true).unwrap(), ExportSummary { posts: 1, files: 2 });
+        assert_eq!(export(&conn_a, &a, &zip, false, true, |_, _| {}).unwrap(), ExportSummary { posts: 1, files: 2 });
         let rel = dir.strip_prefix(&a).unwrap().to_string_lossy().replace('\\', "/");
         assert_eq!(entries(&zip), [format!("{rel}/post.json"), format!("{rel}/post.md"), "manifest.json".into(), "mirlo.db".into()]);
 
         let (b, conn_b) = vault_at("light-b");
-        assert_eq!(import(&conn_b, &b, &zip, MAX_IMPORT_BYTES).unwrap().added, 1);
+        assert_eq!(import(&conn_b, &b, &zip, MAX_IMPORT_BYTES, |_, _| {}).unwrap().added, 1);
         let d = db::get(&conn_b, "20").unwrap().unwrap();
         assert_eq!(d.post.status, "partial", "Reintentar baja lo que falta");
         assert_eq!((d.files[0].status.as_str(), d.files[0].error.as_deref()), ("error", Some("not_in_export")));
@@ -432,16 +449,47 @@ mod tests {
         db::upsert(&conn_a, &vault::load(&dir).unwrap()).unwrap();
 
         let zip = tmp("novideo-out").join("sin-videos.zip");
-        assert_eq!(export(&conn_a, &a, &zip, true, false).unwrap(), ExportSummary { posts: 1, files: 3 });
+        assert_eq!(export(&conn_a, &a, &zip, true, false, |_, _| {}).unwrap(), ExportSummary { posts: 1, files: 3 });
         let rel = dir.strip_prefix(&a).unwrap().to_string_lossy().replace('\\', "/");
         assert!(entries(&zip).contains(&format!("{rel}/media/01.jpg")));
         assert!(!entries(&zip).contains(&format!("{rel}/media/02.mp4")));
 
         let (b, conn_b) = vault_at("novideo-b");
-        import(&conn_b, &b, &zip, MAX_IMPORT_BYTES).unwrap();
+        import(&conn_b, &b, &zip, MAX_IMPORT_BYTES, |_, _| {}).unwrap();
         let d = db::get(&conn_b, "20").unwrap().unwrap();
         let errors: Vec<_> = d.files.iter().map(|f| f.error.as_deref()).collect();
         assert_eq!(errors, [None, Some("not_in_export")], "la foto llega; el vídeo queda para Reintentar");
+    }
+
+    #[test]
+    fn import_keeps_the_original_save_date_and_reports_progress_in_bytes() {
+        let (a, conn_a) = vault_at("order-a");
+        let dir = add_post(&a, &conn_a, "text_only", Some(b"foto"));
+        add_post(&a, &conn_a, "reply_mention", None);
+        let set = |c: &Connection, id: &str, at: &str| c.execute("UPDATE posts SET saved_at = ?2 WHERE id = ?1", [id, at]).unwrap();
+        // post.json manda: es lo que viaja en la copia
+        let mut json = json_at(&dir);
+        json["saved_at"] = "2026-01-02T03:04:05Z".into();
+        std::fs::write(dir.join("post.json"), serde_json::to_vec_pretty(&json).unwrap()).unwrap();
+        let zip = tmp("order-out").join("copia.zip");
+        export(&conn_a, &a, &zip, true, true, |_, _| {}).unwrap();
+
+        let (b, conn_b) = vault_at("order-b");
+        let mut seen = Vec::new();
+        import(&conn_b, &b, &zip, MAX_IMPORT_BYTES, |done, total| seen.push((done, total))).unwrap();
+        let saved_at = |c: &Connection, id: &str| c.query_row("SELECT saved_at FROM posts WHERE id = ?1", [id], |r| r.get::<_, String>(0)).unwrap();
+        assert_eq!(saved_at(&conn_b, "20"), "2026-01-02T03:04:05Z", "no la hora de la importación");
+        let (first, last) = (seen[0], *seen.last().unwrap());
+        assert!(first.0 == 0 && last.0 == last.1 && last.1 > 4, "de 0 al total, en bytes: {seen:?}");
+
+        // ya estaba, guardado después: se queda la fecha más antigua, la de verdad
+        set(&conn_b, "20", "2026-06-01T00:00:00Z");
+        import(&conn_b, &b, &zip, MAX_IMPORT_BYTES, |_, _| {}).unwrap();
+        assert_eq!(saved_at(&conn_b, "20"), "2026-01-02T03:04:05Z");
+        // y una fecha más nueva en la copia no adelanta la local
+        set(&conn_b, "20", "2025-01-01T00:00:00Z");
+        import(&conn_b, &b, &zip, MAX_IMPORT_BYTES, |_, _| {}).unwrap();
+        assert_eq!(saved_at(&conn_b, "20"), "2025-01-01T00:00:00Z");
     }
 
     #[test]
@@ -452,14 +500,14 @@ mod tests {
         organize::set_favorite(&conn_a, "20", true).unwrap();
         vault::write_user(&dir_a, &organize::user_data(&conn_a, "20").unwrap()).unwrap();
         let zip = tmp("merge-out").join("copia.zip");
-        export(&conn_a, &a, &zip, true, true).unwrap();
+        export(&conn_a, &a, &zip, true, true, |_, _| {}).unwrap();
 
         let (b, conn_b) = vault_at("merge-b");
         let dir_b = add_post(&b, &conn_b, "text_only", None);
         organize_20(&conn_b, &dir_b, "Mía", "pan", "mía");
         std::fs::write(dir_b.join("post.md"), "mi versión").unwrap();
 
-        assert_eq!(import(&conn_b, &b, &zip, MAX_IMPORT_BYTES).unwrap(), ImportSummary { merged: 1, ..Default::default() });
+        assert_eq!(import(&conn_b, &b, &zip, MAX_IMPORT_BYTES, |_, _| {}).unwrap(), ImportSummary { merged: 1, ..Default::default() });
         assert_eq!(std::fs::read_to_string(dir_b.join("post.md")).unwrap(), "mi versión");
         let want = UserData { collection: Some("Mía".into()), tags: vec!["dulce".into(), "pan".into()], favorite: true, note: "mía".into() };
         assert_eq!(organize::user_data(&conn_b, "20").unwrap(), want);
@@ -472,10 +520,10 @@ mod tests {
         let dir = add_post(&a, &conn_a, "text_only", Some(b"original"));
         std::fs::write(dir.join("media/01.jpg"), b"cambiada").unwrap();
         let zip = tmp("hash-out").join("copia.zip");
-        export(&conn_a, &a, &zip, true, true).unwrap();
+        export(&conn_a, &a, &zip, true, true, |_, _| {}).unwrap();
         let (b, conn_b) = vault_at("hash-b");
         let rel = dir.strip_prefix(&a).unwrap().to_string_lossy().replace('\\', "/");
-        let got = import(&conn_b, &b, &zip, MAX_IMPORT_BYTES).unwrap();
+        let got = import(&conn_b, &b, &zip, MAX_IMPORT_BYTES, |_, _| {}).unwrap();
         assert_eq!(got.bad_hash, [format!("{rel}/media/01.jpg")]);
         assert!(!b.join(&rel).join("media/01.jpg").exists());
         let d = db::get(&conn_b, "20").unwrap().unwrap();
@@ -487,7 +535,7 @@ mod tests {
         let (b, conn_b) = vault_at("slip-b");
         for evil in ["../fuera.txt", "/etc/absoluta.txt", "a/../../fuera.txt", "a\\..\\..\\fuera.txt", "C:/fuera.txt"] {
             let zip = crafted("slip", &[("nasa/2026-01-01_1/post.md", b"ok"), (evil, b"malo")]);
-            assert_eq!(import(&conn_b, &b, &zip, MAX_IMPORT_BYTES), Err(format!("import_unsafe_path: {evil}")));
+            assert_eq!(import(&conn_b, &b, &zip, MAX_IMPORT_BYTES, |_, _| {}), Err(format!("import_unsafe_path: {evil}")));
             assert!(!b.parent().unwrap().join("fuera.txt").exists());
         }
         assert_eq!(std::fs::read_dir(&b).unwrap().count(), 1, "solo mirlo.db: no se escribió nada");
@@ -498,13 +546,13 @@ mod tests {
         let (b, conn_b) = vault_at("invalid-b");
         let not_zip = tmp("invalid").join("hola.zip");
         std::fs::write(&not_zip, "hola").unwrap();
-        assert!(import(&conn_b, &b, &not_zip, MAX_IMPORT_BYTES).unwrap_err().starts_with("import_invalid"));
+        assert!(import(&conn_b, &b, &not_zip, MAX_IMPORT_BYTES, |_, _| {}).unwrap_err().starts_with("import_invalid"));
         let no_manifest = crafted("invalid-2", &[("manifest.json", b"{}")]);
-        assert!(import(&conn_b, &b, &no_manifest, MAX_IMPORT_BYTES).unwrap_err().starts_with("import_invalid"));
+        assert!(import(&conn_b, &b, &no_manifest, MAX_IMPORT_BYTES, |_, _| {}).unwrap_err().starts_with("import_invalid"));
         let future = crafted("invalid-3", &[("manifest.json", br#"{"mirlo_export":2}"#)]);
-        assert!(import(&conn_b, &b, &future, MAX_IMPORT_BYTES).unwrap_err().starts_with("import_invalid"));
+        assert!(import(&conn_b, &b, &future, MAX_IMPORT_BYTES, |_, _| {}).unwrap_err().starts_with("import_invalid"));
         let big = crafted("big", &[("nasa/2026-01-01_1/post.md", &[b'x'; 2000])]);
-        assert_eq!(import(&conn_b, &b, &big, 1000), Err("import_too_big".into()));
+        assert_eq!(import(&conn_b, &b, &big, 1000, |_, _| {}), Err("import_too_big".into()));
         assert_eq!(std::fs::read_dir(&b).unwrap().count(), 1);
     }
 }

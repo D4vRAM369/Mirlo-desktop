@@ -199,3 +199,6 @@ export type ImportSummary = { added: number; merged: number; bad_hash: string[];
 export const exportVault = (dest: string, withMedia: boolean, withVideos: boolean) =>
   invoke<ExportSummary>('export_vault', { dest, withMedia, withVideos })
 export const importVault = (src: string) => invoke<ImportSummary>('import_vault', { src })
+/** Avance de exportar/importar: (hecho, total) en bytes al importar y en posts al exportar. */
+export const onBackupProgress = (handler: (done: number, total: number) => void) =>
+  listen<[number, number]>('backup-progress', (e) => handler(e.payload[0], e.payload[1]))
