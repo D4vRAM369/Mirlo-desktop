@@ -143,7 +143,7 @@ pub struct CompactProgress {
 }
 
 /// ponytail: por debajo de 5 MB no merece la pena el tiempo de CPU (en los tests, todo)
-const MIN_COMPACT_BYTES: u64 = if cfg!(test) { 0 } else { 5 * 1024 * 1024 };
+const MIN_COMPACT_BYTES: u64 = if cfg!(test) { 1 } else { 5 * 1024 * 1024 };
 
 /// Recorre todos los vídeos de la bóveda: los largos a audio (si se pidió) y el resto recomprimido.
 /// Se puede cancelar entre vídeos o a mitad de uno; lo ya hecho se queda hecho y apuntado.
