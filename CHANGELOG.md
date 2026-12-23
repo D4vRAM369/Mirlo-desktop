@@ -2,6 +2,20 @@
 
 Formato: [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) · Versiones: [SemVer](https://semver.org/lang/es/).
 
+## [0.8.1] — 2026-12-23
+
+Los menús ya no se quedan abiertos unos encima de otros. · *Menus no longer stay open on top of each other.*
+
+### Español
+
+- Al abrir **Traducir todos**, **Copia de seguridad** o **Espacio**, se cierra el que estuviera abierto. También se cierran con un clic fuera o con Esc.
+- Al pasar un vídeo a solo audio, Mirlo borra el vídeo después de apuntar el audio, no antes: si algo falla a mitad, el post sigue señalando un archivo que existe.
+
+### English
+
+- Opening **Translate all**, **Backup** or **Space** closes whichever one was open. They also close when you click outside or press Esc.
+- When a video is turned into audio only, Mirlo deletes the video after recording the audio, not before: if something fails halfway, the post still points to a file that exists.
+
 ## [0.8.0] — 2026-12-23
 
 Ahorra espacio con los vídeos. · *Save space with videos.*
