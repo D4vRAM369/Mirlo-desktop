@@ -10,6 +10,7 @@ mod translate;
 mod integration;
 mod organize;
 mod parser;
+mod media;
 mod shrink;
 mod sources;
 mod vault;
@@ -45,6 +46,7 @@ struct App {
     root: PathBuf,
     db: Mutex<rusqlite::Connection>,
     saves: Mutex<HashMap<String, Weak<AsyncMutex<()>>>>,
+    media: media::Server,
 }
 
 impl App {
@@ -184,7 +186,7 @@ mod tests {
     #[test]
     fn a_partial_fallback_keeps_the_saved_article_on_disk_and_in_the_index() {
         let root = std::env::temp_dir().join(format!("mirlo-keep-article-{}", std::process::id()));
-        let app = App { root, db: Mutex::new(db::tests::db()), saves: Mutex::default() };
+        let app = App { root, db: Mutex::new(db::tests::db()), saves: Mutex::default(), media: media::Server::start().unwrap() };
         let raw = include_str!("../../tests/fixtures/fxtwitter_article.json");
         let (mut post, _, _) = article::parse_fxtwitter_article(raw, "123").unwrap().unwrap();
         post.media.clear();
@@ -222,7 +224,7 @@ mod tests {
 
     #[test]
     fn only_saves_for_the_same_post_share_a_lock() {
-        let app = App { root: PathBuf::new(), db: Mutex::new(db::tests::db()), saves: Mutex::default() };
+        let app = App { root: PathBuf::new(), db: Mutex::new(db::tests::db()), saves: Mutex::default(), media: media::Server::start().unwrap() };
         let first = app.save_lock("123").unwrap();
         let same_post = app.save_lock("123").unwrap();
         let different_post = app.save_lock("456").unwrap();
@@ -492,21 +494,20 @@ fn open_folder(app: State<'_, App>, id: String) -> Result<(), String> {
     open_with_system(dir.as_os_str())
 }
 
-/// Bytes de un vídeo guardado. WebKitGTK (Linux) no reproduce `<video>` servido por el protocolo
-/// `asset:`, así que el frontend lo pide aquí y lo reproduce como `blob:`.
-/// ponytail: el vídeo entero pasa a memoria; con vídeos de varios cientos de MB, servir por rangos.
+/// URL de un vídeo o audio guardado, servida por `media::Server` (127.0.0.1, por trozos).
+/// WebKitGTK (Linux) no reproduce `<video>` por el protocolo `asset:`; antes se pasaba el archivo entero.
 #[tauri::command]
-fn read_media(app: State<'_, App>, id: String, path: String) -> Result<tauri::ipc::Response, String> {
+fn media_url(app: State<'_, App>, id: String, path: String) -> Result<String, String> {
     let detail = db::get(&*app.db()?, &id).map_err(db_err)?.ok_or_else(|| fail("not_found"))?;
     // solo archivos que Mirlo apuntó para ese post: nada de rutas que lleguen del frontend
     if !detail.files.iter().any(|f| f.path == path && f.status == "ok") {
         return Err(fail("unknown_file"));
     }
     let file = PathBuf::from(detail.post.dir.ok_or_else(|| fail("no_folder"))?).join(&path);
-    if !file.starts_with(&app.root) {
+    if !file.starts_with(&app.root) || !file.is_file() {
         return Err(fail("outside_vault"));
     }
-    std::fs::read(&file).map(tauri::ipc::Response::new).map_err(|e| fail_with("read_file", format!("{path}: {e}")))
+    Ok(app.media.register(file))
 }
 
 /// Abre el post original en el navegador. La URL sale de la BD y se vuelve a validar.
@@ -710,7 +711,7 @@ fn main() {
             let conn = db::open(&root.join("mirlo.db"))?;
             let inbox_dir = root.join(inbox::DIR);
             std::fs::create_dir_all(&inbox_dir)?;
-            app.manage(App { root, db: Mutex::new(conn), saves: Mutex::default() });
+            app.manage(App { root, db: Mutex::new(conn), saves: Mutex::default(), media: media::Server::start()? });
             app.manage(Incoming::default());
             app.manage(integration::Hello::default());
             app.manage(integration::Delivery::default());
@@ -732,7 +733,7 @@ fn main() {
             }
         })
         .invoke_handler(tauri::generate_handler![
-            save_post, retry_post, take_incoming, show_window, list_posts, get_post, facets, open_folder, open_on_x, open_article_link, read_media,
+            save_post, retry_post, take_incoming, show_window, list_posts, get_post, facets, open_folder, open_on_x, open_article_link, media_url,
             set_favorite, set_note, set_collection, add_tag, remove_tag, create_collection, rename_collection,
             delete_collection, move_collection, rename_tag, set_tag_color, delete_tag, export_vault, import_vault, ffmpeg_available, post_to_audio, delete_media, compact_vault, cancel_compact,
             x_status, x_register, x_install, x_script, x_open_manager, x_check, x_take_connected,

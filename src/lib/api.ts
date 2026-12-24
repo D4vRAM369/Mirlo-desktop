@@ -138,11 +138,8 @@ export const looksLikePostUrl = (s: string) =>
 export const openOnX = (id: string) => invoke<void>('open_on_x', { id })
 export const openArticleLink = (url: string) => invoke<void>('open_article_link', { url })
 
-/** Vídeo como URL blob: (WebKitGTK no reproduce vídeos por el protocolo asset:). Libérala con URL.revokeObjectURL. */
-export async function videoUrl(id: string, path: string) {
-  const bytes = await invoke<ArrayBuffer>('read_media', { id, path })
-  return URL.createObjectURL(new Blob([bytes], { type: path.endsWith('.m4a') ? 'audio/mp4' : 'video/mp4' }))
-}
+// URL del servidor local de Mirlo (127.0.0.1): el reproductor pide el archivo a trozos, no entero
+export const videoUrl = (id: string, path: string) => invoke<string>('media_url', { id, path })
 
 // ---- ahorro de espacio (ffmpeg) ----
 export type CompactProgress = { done: number; total: number; saved_bytes: number; to_audio: number; recompressed: number; errors: string[] }
