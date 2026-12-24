@@ -2,6 +2,20 @@
 
 Formato: [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) · Versiones: [SemVer](https://semver.org/lang/es/).
 
+## [0.8.2] — 2026-12-24
+
+Los vídeos largos ya no llenan la memoria. · *Long videos no longer fill up memory.*
+
+### Español
+
+- Mirlo lee los vídeos **por trozos**: solo carga del disco lo que se va a ver. Antes cargaba el archivo entero, y un vídeo de 2,6 GB ocupaba más de 2,6 GB de RAM. Ahora Mirlo entero ronda los 750 MB con ese mismo vídeo abierto, y saltar a cualquier minuto es casi inmediato.
+- Para eso, Mirlo sirve los vídeos desde un pequeño servidor que solo atiende a tu propio equipo (`127.0.0.1`). Solo entrega los archivos de tu bóveda que la interfaz pide, cada uno con una clave al azar. No usa internet.
+
+### English
+
+- Mirlo reads videos **in chunks**: it only loads from disk the part being watched. It used to load the whole file, so a 2.6 GB video took more than 2.6 GB of RAM. Now all of Mirlo stays around 750 MB with that same video open, and jumping to any minute is almost instant.
+- To do this, Mirlo serves videos from a small server that only answers your own computer (`127.0.0.1`). It only hands out vault files the interface asks for, each behind a random key. It does not use the internet.
+
 ## [0.8.1] — 2026-12-23
 
 Los menús ya no se quedan abiertos unos encima de otros. · *Menus no longer stay open on top of each other.*
