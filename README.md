@@ -155,3 +155,5 @@ Changes per version: [`CHANGELOG.md`](CHANGELOG.md).
 ## License
 
 [GPL-3.0 or later](LICENSE). You may use, study, change and share Mirlo; if you distribute a modified version, its source code must also be free under this same license.
+
+The Windows and macOS installers include FFmpeg (GPL v3): see [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md). On Linux, install it with your package manager (`sudo apt install ffmpeg`) to use the **Space** menu.

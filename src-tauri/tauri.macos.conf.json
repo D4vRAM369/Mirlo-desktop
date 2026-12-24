@@ -1,0 +1,5 @@
+{
+  "bundle": {
+    "externalBin": ["binaries/mirlo-yt-dlp", "binaries/mirlo-ffmpeg"]
+  }
+}

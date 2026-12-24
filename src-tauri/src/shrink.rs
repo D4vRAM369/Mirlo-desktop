@@ -56,17 +56,25 @@ pub fn recompress(video: &Path, max_side: u32, cancel: &AtomicBool) -> Result<u6
     Ok(before - after)
 }
 
-/// Lado corto y duración (segundos) de un vídeo, con ffprobe (va siempre junto a ffmpeg).
+/// Lado corto y duración (segundos) de un vídeo. Con `ffmpeg -i` y no con ffprobe: así los instaladores
+/// llevan un solo programa. ffmpeg sin salida «falla» (código 1), pero antes describe el archivo:
+/// `  Duration: 00:01:02.50, …` y `  Stream #0:0…: Video: h264 (High) (avc1 / 0x31637661), yuv420p, 1280x720 [SAR 1:1 …], …`
 pub fn probe(video: &Path) -> Option<(u32, f64)> {
-    let ffprobe = ffmpeg_binary().with_file_name(ffmpeg_binary().file_name()?.to_string_lossy().replace("ffmpeg", "ffprobe"));
-    let out = Command::new(ffprobe)
-        .args(["-v", "error", "-select_streams", "v:0", "-show_entries", "stream=width,height:format=duration", "-of", "default=nw=1"])
-        .arg(video)
-        .output()
-        .ok()?;
-    let text = String::from_utf8_lossy(&out.stdout);
-    let field = |k: &str| text.lines().find_map(|l| l.strip_prefix(k)).and_then(|v| v.trim().parse::<f64>().ok());
-    Some((field("width=")?.min(field("height=")?) as u32, field("duration=")?))
+    let out = Command::new(ffmpeg_binary()).args(["-nostdin", "-hide_banner", "-i"]).arg(video).output().ok()?;
+    parse_probe(&String::from_utf8_lossy(&out.stderr))
+}
+
+fn parse_probe(text: &str) -> Option<(u32, f64)> {
+    let duration = text.lines().find_map(|l| l.trim().strip_prefix("Duration: "))?.split(',').next()?;
+    let mut hms = duration.split(':').map(|n| n.trim().parse::<f64>());
+    let secs = hms.next()?.ok()? * 3600.0 + hms.next()?.ok()? * 60.0 + hms.next()?.ok()?;
+    // el tamaño es la parte «ANCHOxALTO» de la línea del vídeo; «0x31637661» (código del formato) no cuenta
+    let video = text.lines().find(|l| l.contains("Stream #") && l.contains(": Video:"))?;
+    let (w, h) = video.split(", ").find_map(|part| {
+        let (w, h) = part.split_whitespace().next()?.split_once('x')?;
+        Some((w.parse::<u32>().ok().filter(|w| *w > 0)?, h.parse::<u32>().ok()?))
+    })?;
+    Some((w.min(h), secs))
 }
 
 /// Escribe en `<dest>.part` y renombra al acabar: si ffmpeg se corta, no queda un archivo a medias.
@@ -206,6 +214,16 @@ fn db_err(e: rusqlite::Error) -> String {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn reads_size_and_duration_from_ffmpeg_output() {
+        let text = "Input #0, mov,mp4,m4a,3gp,3g2,mj2, from 'a.mp4':\n  Duration: 01:02:03.50, start: 0.000000, bitrate: 1205 kb/s\n  \
+                    Stream #0:0[0x1](und): Video: h264 (High) (avc1 / 0x31637661), yuv420p(tv, bt709, progressive), 1920x1080 [SAR 1:1 DAR 16:9], 1070 kb/s, 30 fps\n  \
+                    Stream #0:1[0x2](und): Audio: aac (LC) (mp4a / 0x6134706D), 44100 Hz, stereo, fltp, 128 kb/s\n\
+                    At least one output file must be specified\n";
+        assert_eq!(super::parse_probe(text), Some((1080, 3723.5)));
+        assert_eq!(super::parse_probe("  Duration: N/A, bitrate: N/A\n"), None, "sin duración ni vídeo");
+    }
+
     use super::*;
 
     fn tmp(name: &str) -> PathBuf {

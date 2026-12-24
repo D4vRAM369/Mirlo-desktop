@@ -1,0 +1,38 @@
+# TEMPORAL: comprueba que los instaladores de Windows y macOS llevan ffmpeg. Se borra antes de fusionar.
+name: ffmpeg sidecar test
+on:
+  push:
+    branches: [feat/ffmpeg-sidecar]
+permissions:
+  contents: read
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri
+      - run: npm ci
+      - run: npx tauri build --ci
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ""
+      - name: ffmpeg junto al ejecutable y en el instalador
+        shell: bash
+        run: |
+          set -x
+          ls -la src-tauri/target/release/ | grep -i -E "mirlo|ffmpeg"
+          F=src-tauri/target/release/mirlo-ffmpeg; [ -f $F.exe ] && F=$F.exe
+          "$F" -hide_banner -version | head -1
+          "$F" -hide_banner -encoders | grep libx264
+          find src-tauri/target/release/bundle -maxdepth 3 \( -name "*.exe" -o -name "*.msi" -o -name "*.dmg" -o -name "*.app" \) -exec du -sh {} \;
+          if [ -d src-tauri/target/release/bundle/macos ]; then ls -la src-tauri/target/release/bundle/macos/*.app/Contents/MacOS/; codesign -dv src-tauri/target/release/bundle/macos/*.app/Contents/MacOS/mirlo-ffmpeg 2>&1 | head -5; fi

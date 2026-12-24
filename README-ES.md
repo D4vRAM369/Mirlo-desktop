@@ -157,3 +157,5 @@ Cambios por versión: [`CHANGELOG.md`](CHANGELOG.md).
 ## Licencia
 
 [GPL-3.0 o posterior](LICENSE). Puedes usar, estudiar, cambiar y compartir Mirlo; si distribuyes una versión modificada, su código tiene que ser también libre con esta misma licencia.
+
+Los instaladores de Windows y macOS incluyen FFmpeg (GPL v3): ver [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md). En Linux, instálalo con tu gestor de paquetes (`sudo apt install ffmpeg`) para usar el menú **Espacio**.
