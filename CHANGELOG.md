@@ -2,6 +2,22 @@
 
 Formato: [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) · Versiones: [SemVer](https://semver.org/lang/es/).
 
+## [Unreleased]
+
+Windows y macOS traen ffmpeg: «Espacio» funciona sin instalar nada. · *Windows and macOS ship ffmpeg: "Space" works without installing anything.*
+
+### Español
+
+- Los instaladores de Windows y macOS incluyen **FFmpeg 9.1**: «Solo audio», «Vídeos largos» y «Compactar bóveda» funcionan sin instalar nada más. En Linux se sigue usando el ffmpeg del sistema (`sudo apt install ffmpeg`).
+- Los instaladores pesan más por eso: unos 56 MB en Windows (antes 27 MB) y unos 80 MB en macOS (antes 45 MB).
+- FFmpeg es GPL v3, como Mirlo. Origen y código fuente en `THIRD-PARTY-NOTICES.md`.
+
+### English
+
+- The Windows and macOS installers include **FFmpeg 9.1**: "Audio only", "Long videos" and "Compact vault" work without installing anything else. Linux still uses the system's ffmpeg (`sudo apt install ffmpeg`).
+- The installers are bigger because of it: about 56 MB on Windows (was 27 MB) and about 80 MB on macOS (was 45 MB).
+- FFmpeg is GPL v3, like Mirlo. Origin and source code in `THIRD-PARTY-NOTICES.md`.
+
 ## [0.8.2] — 2026-12-24
 
 Los vídeos largos ya no llenan la memoria. · *Long videos no longer fill up memory.*
