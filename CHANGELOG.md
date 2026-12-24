@@ -2,7 +2,7 @@
 
 Formato: [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) · Versiones: [SemVer](https://semver.org/lang/es/).
 
-## [Unreleased]
+## [0.8.3] — 2026-12-24
 
 Windows y macOS traen ffmpeg: «Espacio» funciona sin instalar nada. · *Windows and macOS ship ffmpeg: "Space" works without installing anything.*
 
