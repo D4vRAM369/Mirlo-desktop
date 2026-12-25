@@ -9,7 +9,7 @@ const es = {
   'cmd.label': 'Enlace o búsqueda',
   'cmd.save': 'Guardar post',
   'theme.label': 'Tema',
-  'theme.system': 'Bandeja (sigue al sistema)',
+  'theme.system': 'Sistema', // corta a propósito: el <select> mide lo que su opción más larga
   'theme.dark': 'Bandeja oscuro',
   'cmd.other_lang': 'English',
   'update.title': 'Mirlo {version} está disponible',
@@ -307,7 +307,7 @@ const en: Record<Key, string> = {
   'cmd.label': 'Link or search',
   'cmd.save': 'Save post',
   'theme.label': 'Theme',
-  'theme.system': 'Bandeja (follows system)',
+  'theme.system': 'System',
   'theme.dark': 'Bandeja dark',
   'cmd.other_lang': 'Español',
   'update.title': 'Mirlo {version} is available',

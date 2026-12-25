@@ -14,10 +14,11 @@
       {
         "label": "main",
         "title": "Mirlo",
-        "width": 1280,
+        "width": 1520,
         "height": 840,
         "minWidth": 960,
-        "minHeight": 600
+        "minHeight": 600,
+        "preventOverflow": true
       }
     ],
     "security": {

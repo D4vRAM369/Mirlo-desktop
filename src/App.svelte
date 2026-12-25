@@ -436,6 +436,7 @@
       />
       <kbd>/</kbd>
     </label>
+    <div class="actions">
     <button class="btn primary" disabled={!api.looksLikePostUrl(input)}>{t('cmd.save')}</button>
     <button type="button" class="btn" onclick={() => integration?.show()}>{xConnected ? t('x.connected') : t('x.menu')}</button>
     <button type="button" class="btn" onclick={() => phone?.show()}>{t('phone.menu')}</button>
@@ -447,6 +448,7 @@
       {#each THEMES as id (id)}<option value={id}>{themeName[id]()}</option>{/each}
     </select>
     <button type="button" class="btn" lang={i18n.lang === 'es' ? 'en' : 'es'} onclick={() => setLang(i18n.lang === 'es' ? 'en' : 'es')}>{t('cmd.other_lang')}</button>
+    </div>
   </form>
   <Phone bind:this={phone} />
   <Updater onmessage={(m) => (message = m)} />
@@ -678,8 +680,11 @@
 <style>
   .app { display: grid; grid-template-rows: auto minmax(0, 1fr) auto; height: 100vh; }
 
-  .cmd { display: flex; gap: 10px; align-items: center; padding: 10px 14px; border-bottom: 1px solid var(--line); background: var(--pane); }
-  .field { flex: 1; display: flex; align-items: center; gap: 8px; background: var(--paper); border: 1px solid var(--line); border-radius: 6px; padding: 7px 10px; }
+  /* Si campo y botones no caben en una línea, los botones bajan juntos a la siguiente. Sin anchos fijos:
+     depende de lo que mida el texto, que cambia con el tema (Fósforo es monoespaciado) y el idioma. */
+  .cmd { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; padding: 10px 14px; border-bottom: 1px solid var(--line); background: var(--pane); }
+  .actions { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; min-width: 0; }
+  .field { flex: 1 1 240px; min-width: 0; display: flex; align-items: center; gap: 8px; background: var(--paper); border: 1px solid var(--line); border-radius: 6px; padding: 7px 10px; }
   .field:focus-within { border-color: var(--accent); }
   .field input { flex: 1; border: 0; outline: none; background: transparent; min-width: 0; }
 

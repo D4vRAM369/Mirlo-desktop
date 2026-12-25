@@ -2,6 +2,20 @@
 
 Formato: [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) · Versiones: [SemVer](https://semver.org/lang/es/).
 
+## [Unreleased]
+
+La barra superior ya no se corta al abrir Mirlo. · *The top bar is no longer cut off when Mirlo opens.*
+
+### Español
+
+- Mirlo se abre con ancho suficiente para ver la barra superior entera en todos los temas, también en Fósforo. Si la pantalla o la ventana son más estrechas, los botones bajan a otra línea en vez de quedar fuera.
+- En el selector de temas, «Bandeja (sigue al sistema)» se llama ahora «Sistema».
+
+### English
+
+- Mirlo opens wide enough to show the whole top bar in every theme, including Fósforo. On a narrower screen or window, the buttons move to another line instead of being cut off.
+- In the theme selector, "Bandeja (follows system)" is now called "System".
+
 ## [0.8.3] — 2026-12-24
 
 Windows y macOS traen ffmpeg: «Espacio» funciona sin instalar nada. · *Windows and macOS ship ffmpeg: "Space" works without installing anything.*
