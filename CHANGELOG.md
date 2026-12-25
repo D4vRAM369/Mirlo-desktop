@@ -2,7 +2,7 @@
 
 Formato: [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) · Versiones: [SemVer](https://semver.org/lang/es/).
 
-## [Unreleased]
+## [0.8.4] — 2026-12-25
 
 La barra superior ya no se corta al abrir Mirlo. · *The top bar is no longer cut off when Mirlo opens.*
 
